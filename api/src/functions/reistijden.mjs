@@ -17,6 +17,22 @@ const json = (data, status = 200) => ({
 });
 
 const MAX_LOCATIONS = 120;
+const TIMEOUT_MS = 8000;      // ORS mag 8 sec de tijd nemen; daarna geven we het op voor deze poging
+const RETRY_DELAY_MS = 2000;  // één keer opnieuw proberen na een korte pauze
+const RETRYABLE = new Set([429, 500, 502, 503, 504]); // tijdelijke fouten; een 4xx (anders dan 429) heeft geen zin om te herhalen
+
+const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+
+async function callORS(body, key) {
+  const r = await fetch("https://api.openrouteservice.org/v2/matrix/driving-car", {
+    method: "POST",
+    headers: { Authorization: key, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  const d = await r.json().catch(() => ({}));
+  return { r, d };
+}
 
 async function handler(req) {
   if (req.method !== "POST") return json({ error: "Alleen POST is toegestaan." }, 405);
@@ -35,20 +51,18 @@ async function handler(req) {
   if ((sources ? sources.length : locs.length) * (destinations ? destinations.length : locs.length) > 3500)
     return json({ error: "Te veel combinaties in één aanvraag." }, 400);
 
-  try {
-    const r = await fetch("https://api.openrouteservice.org/v2/matrix/driving-car", {
-      method: "POST",
-      headers: { Authorization: key, "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ locations: locs, sources, destinations, metrics: ["distance", "duration"], units: "km" }),
-    });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) {
+  const body = { locations: locs, sources, destinations, metrics: ["distance", "duration"], units: "km" };
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const { r, d } = await callORS(body, key);
+      if (r.ok) return json({ durations: d.durations, distances: d.distances });
       const msg = typeof d?.error === "string" ? d.error : d?.error?.message || `OpenRouteService gaf fout ${r.status}`;
-      return json({ error: msg, status: r.status }, r.status === 429 ? 429 : 502);
+      if (!RETRYABLE.has(r.status) || attempt === 1) return json({ error: msg, status: r.status }, r.status === 429 ? 429 : 502);
+    } catch (e) {
+      const timedOut = e?.name === "TimeoutError" || e?.name === "AbortError";
+      if (attempt === 1) return json({ error: timedOut ? "OpenRouteService antwoordde niet op tijd." : "OpenRouteService is niet bereikbaar." }, 502);
     }
-    return json({ durations: d.durations, distances: d.distances });
-  } catch (e) {
-    return json({ error: "OpenRouteService is niet bereikbaar." }, 502);
+    await wait(RETRY_DELAY_MS); // eerste poging mislukt met een tijdelijke fout: één keer opnieuw
   }
 }
 

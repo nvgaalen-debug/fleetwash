@@ -4,8 +4,9 @@
   "type": "module",
   "description": "Rooktest Wasroute: motortests (node:test) en browsertests (Playwright) tegen een lokale testserver.",
   "scripts": {
-    "test": "npm run motor && npm run browser",
+    "test": "npm run motor && npm run api && npm run browser",
     "motor": "node --test engine/*.test.mjs",
+    "api": "node --experimental-loader=./server/loader.mjs --test api/*.test.mjs",
     "browser": "playwright test",
     "server": "node server/server.mjs"
   },

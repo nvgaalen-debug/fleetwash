@@ -3,7 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Wasroute Planner</title>
+<!-- Deze deployment is specifiek voor het profiel "technische-dienst" (Servicedienst). De statische
+     titel/merknaam/icoon hieronder staan daarom al op dat profiel, in plaats van op het algemene
+     "wassen"-profiel: anders zou de pagina bij elke keer laden/vernieuwen heel even "Wasroute" tonen en
+     pas na het ophalen van de planning bij de server (zie js/05b-sync.js) omspringen naar "Servicedienst".
+     js/01-kern.js roept profielKies hierna aan met alleenState=true, juist om dit niet te overschrijven
+     vóórdat de echte planning er is. Verander dit mee als deze kopie ooit voor een ander profiel/klant
+     gebruikt wordt. -->
+<title>Servicedienst Planner</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14,7 +21,7 @@
 <body>
 
 <header class="top"><div class="top-in gut">
-  <div class="brand"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true" data-logo><path d="M13 2c4 5.2 7 9 7 12.6A7 7 0 0 1 6 14.6C6 11 9 7.2 13 2z" fill="var(--accent)"/><path d="M9.5 15.5c1.2 1.8 4.6 2.2 6.4-.4" fill="none" stroke="var(--surface)" stroke-width="1.8" stroke-linecap="round"/></svg><span data-profiel="naam">Wasroute</span> <small data-profiel="slogan">dispatch &amp; routeplanning</small></div>
+  <div class="brand"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true" data-logo><path d="M13 3 20.1 7.5 20.1 16.5 13 21 5.9 16.5 5.9 7.5Z" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/><circle cx="13" cy="12" r="2.6" fill="none" stroke="var(--accent)" stroke-width="2"/></svg><span data-profiel="naam">Servicedienst</span> <small data-profiel="slogan">planning &amp; onderhoud aan huis</small></div>
   <nav class="tabs" id="tabs" aria-label="Hoofdmenu"></nav>
   <div class="datebar" id="datebar">
     <div class="seg" id="pviewSeg" role="group" aria-label="Weergave"><button type="button" data-act="pview" data-v="dag">Dag</button><button type="button" data-act="pview" data-v="week">Week</button><button type="button" data-act="pview" data-v="maand">Maand</button></div>

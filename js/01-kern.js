@@ -42,8 +42,13 @@ const KEY='wasroute.v1';
 let D=null;
 const S={tab:'planning',date:'2026-10-29',wid:null,selLoc:null,mapMode:'routes',jobScope:'dag'};
 let JOB={},LOC={},CUS={},WRK={},TYP={};
-/* Profiel: eerst het standaardprofiel, zodat woorden in lijsten die bij het laden worden gemaakt gevuld zijn */
-if(typeof profielKies==='function')profielKies('wassen');
+/* Profiel: eerst het standaardprofiel, zodat woorden in lijsten die bij het laden worden gemaakt gevuld zijn.
+   Dit blijft overal 'wassen' (de generieke terugval die ook sjabloon/testcode verwacht) — de tweede
+   parameter (alleenState) zorgt dat dit ALLEEN PRF/T intern zet en de pagina niet herschrijft. Welk
+   profiel de pagina zelf laat zien, staat al goed in de statische HTML (zie index.html) en wordt pas
+   bevestigd zodra de echte planning van de server binnen is (zie functie index() hieronder). Zo kan de
+   statische HTML per deployment het juiste profiel tonen zonder dat dit hier overschreven wordt. */
+if(typeof profielKies==='function')profielKies('wassen',true);
 function index(){if(typeof profielKies==='function')profielKies((D.settings&&D.settings.profiel)||'wassen');if(typeof physReset==='function')physReset();JOB={};LOC={};CUS={};WRK={};TYP={};D.jobs.forEach(x=>JOB[x.id]=x);D.locations.forEach(x=>LOC[x.id]=x);D.customers.forEach(x=>CUS[x.id]=x);D.workers.forEach(x=>WRK[x.id]=x);if(!D.absences)migrateAbsences();(D.absences||[]).forEach(a=>{if(a.type==='ziek')a.note=''});(D.sickLog||[]).forEach(x=>{if(!x.type||x.type==='ziek')x.note='Ziek'});syncAbsences();D.types.forEach(x=>TYP[x.id]=x)}
 function rng(seed){return()=>(seed=(seed*1664525+1013904223)%4294967296)/4294967296}
 /* Voorbeelddata: per profiel een eigen, passend voorbeeld. Zonder opgegeven profiel wordt het actieve (of anders wassen) gebruikt. */

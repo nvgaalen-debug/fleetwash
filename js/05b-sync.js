@@ -86,6 +86,17 @@ async function runPush(){
   }
 }
 
+// Berichten/foto's/meldingen/gepubliceerde ritten van de medewerker-app wissen op de server. Die staan
+// los van D (de planning zelf), dus "Back-up terugzetten" en "Voorbeelddata herstellen" (zie
+// js/06-events.js) moeten dit apart aanroepen — anders blijft oude medewerker-app-data van vóór de
+// back-up gewoon staan, ook al belooft de tekst in de app "dit vervangt alle huidige gegevens".
+// Best-effort: de planning zelf is al opgeslagen tegen de tijd dat dit draait; lukt dit niet, dan blijft
+// er wat oude data hangen maar is er geen dataverlies — vandaar alleen een melding bij een fout.
+function opschonenServer(){
+  if(!SERVER)return;
+  withPw(()=>api('/api/opschonen',{method:'POST'})).catch(e=>toast('Opschonen van oude berichten/foto\'s op de server is niet gelukt: '+apiErr(e),9000));
+}
+
 async function stuurNu(){
   const text=JSON.stringify(D);
   try{

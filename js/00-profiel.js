@@ -7,9 +7,14 @@ function profielRegistreer(p){PROFIELEN[p.id]=p}
 let PRF=null;
 /* T: de woorden van het actieve profiel. Altijd gevuld (eerst met wassen), zodat schermen nooit een lege tekst tonen. */
 const T={};
-function profielKies(id){
+/* alleenState=true: zet PRF/T (voor regels, import, voorbeelddata, ...) zonder de pagina te herschrijven.
+   Gebruikt bij de allereerste aanroep (zie 01-kern.js): als de statische HTML van deze deployment al op
+   het juiste profiel staat, mag dat niet eerst overschreven worden met het generieke standaardprofiel en
+   daarna terug — dat gaf precies de zichtbare "flits" bij het laden/vernieuwen. */
+function profielKies(id,alleenState){
   const p=PROFIELEN[id]||PROFIELEN.wassen;if(!p)return null;
   PRF=p;for(const k of Object.keys(T))delete T[k];Object.assign(T,(PROFIELEN.wassen||{}).woorden||{},p.woorden||{});
+  if(alleenState)return p;
   try{if(typeof document!=='undefined'&&document.querySelector){
     /* Elementen met data-profiel="<woord>" krijgen dat woord; de paginatitel volgt data-profiel-titel op <body> (app of planner) */
     document.querySelectorAll('[data-profiel]').forEach(el=>{const v=T[el.dataset.profiel];if(v)el.textContent=v});

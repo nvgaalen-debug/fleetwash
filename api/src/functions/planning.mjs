@@ -6,6 +6,7 @@
 //   route/<wid>/<datum>      -> rit zoals de planner hem publiceerde
 //   status/<datum>/<jobId>   -> { st: "done"|"issue", at, reason, note, wid, name }
 //   msg/<wid>/<id>           -> bericht { id, wid, from: "planner"|"worker", text, urgent, date, ref, at, readAt, name }
+//   pod/<datum>/<jobId>/...  -> foto's die een medewerker bij een klus uploadde
 //
 // Endpoints:
 //   POST /api/publiceer      planner: ritten en links opslaan          (APP_PASSWORD)
@@ -21,6 +22,8 @@
 //                        { t, action: "reply", text, ref }                   medewerker
 //   GET  /api/beheerpw       planner: checkt BEHEER_WACHTWOORD (apart, optioneel wachtwoord dat het
 //                             Beheer-menu verbergt voor planners die het niet kennen)
+//   POST /api/opschonen      planner: alle medewerker-app-data wissen (token/route/status/msg/pod)
+//                             (APP_PASSWORD) — gebruikt bij back-up terugzetten/voorbeelddata herstellen
 
 import { app } from "@azure/functions";
 import { getStore } from "../lib/store.mjs";
@@ -310,12 +313,28 @@ async function handler(req) {
       return json({ error: "Onbekende actie." }, 400);
     }
 
+    // ---- planner: alles van de medewerker-app opschonen (bij "Back-up terugzetten"/"Voorbeelddata
+    // herstellen" in Instellingen > Data) — anders blijven oude berichten, foto's, meldingen en
+    // gepubliceerde ritten van vóór de back-up gewoon staan, want die leven los van de planning (D) die
+    // /api/state beheert. Medewerkers zien pas weer iets nadat er opnieuw gepubliceerd is. ----
+    if (path.endsWith("/opschonen")) {
+      if (req.method !== "POST") return json({ error: "Alleen POST is toegestaan." }, 405);
+      if (!plannerOk(req)) return json({ error: "Wachtwoord vereist." }, 401);
+      let verwijderd = 0;
+      for (const prefix of ["token/", "route/", "status/", "msg/", "pod/"]) {
+        const { blobs } = await store.list({ prefix });
+        await Promise.all((blobs || []).map((b) => store.delete(b.key)));
+        verwijderd += (blobs || []).length;
+      }
+      return json({ ok: true, verwijderd });
+    }
+
     return json({ error: "Onbekende aanvraag." }, 404);
   } catch (e) {
     return json({ error: "Serverfout: " + (e?.message || String(e)) }, 500);
   }
 }
 
-for (const r of ["publiceer", "status", "mijn-planning", "melding", "berichten", "foto", "beheerpw"]) {
+for (const r of ["publiceer", "status", "mijn-planning", "melding", "berichten", "foto", "beheerpw", "opschonen"]) {
   app.http(`planning-${r}`, { route: r, methods: ["GET", "POST"], authLevel: "anonymous", handler });
 }

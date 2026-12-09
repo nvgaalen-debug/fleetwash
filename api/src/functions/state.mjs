@@ -11,9 +11,15 @@
 // Opslag in Table Storage: één metadata-rij (versie, aantal stukken) en daarnaast de planning
 // in stukken van 30.000 tekens, elk in een eigen rij. Table Storage staat maximaal 64 KB per
 // property en 1 MB per rij toe, daarom niet alles in één rij.
+//
+// Licentie/staffel (optioneel, zie lib/license.mjs): is LICENSE_LIMITS ingesteld (bijv.
+// "workers:10"), dan weigert een PUT met status 422 zodra dat veld in `data` meer elementen bevat
+// dan de limiet. Geen limieten ingesteld = geen gedragsverschil. Zie functions/license.mjs voor een
+// eindpunt dat de huidige stand teruggeeft.
 
 import { app } from "@azure/functions";
 import { TableClient } from "@azure/data-tables";
+import { controleerLimieten } from "../lib/license.mjs";
 
 const TABLE = "plannerstate";
 const PK = "planner";
@@ -82,6 +88,12 @@ async function handler(req) {
       return json({ error: "Ongeldig verzoek." }, 400);
     }
     if (!body || typeof body.data !== "object" || body.data === null) return json({ error: "Geen planning meegestuurd." }, 400);
+
+    // Licentie/staffel: alleen actief als LICENSE_LIMITS is ingesteld (zie lib/license.mjs). Geen
+    // limieten ingesteld -> controleerLimieten geeft altijd null, dit blok doet dan niets.
+    const overschreden = controleerLimieten(body.data);
+    if (overschreden) return json({ error: "Limiet van het abonnement overschreden.", overschreden }, 422);
+
     const text = JSON.stringify(body.data);
     const count = Math.ceil(text.length / CHUNK);
     if (count > MAX_CHUNKS) return json({ error: "Planning is te groot." }, 413);

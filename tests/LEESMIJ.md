@@ -6,6 +6,7 @@ Faalt een test, dan gaat de nieuwe versie niet online.
 | Laag | Wat | Hoe lang | Waar |
 |---|---|---|---|
 | 1. Motortests | Planningsregels en de drie Excel-testsets, incl. vergelijking met het exacte optimum | ± 10 s | `tests/engine/` |
+| 1b. API-tests | Azure Functions direct aangeroepen (met neppe `fetch`), zoals de timeout en herhaling bij OpenRouteService | ± 10 s | `tests/api/` |
 | 2. Browsertests | Een planner die door de app klikt, plus de medewerker-app op een telefoonscherm | ± 30 s | `tests/e2e/` |
 | 3. Handmatige checklist | Echte inlog, echte camera, echte reistijden, oordeel van een planner | ± 30 min | Doc "Rooktest Wasroute – handmatige checklist" |
 
@@ -17,8 +18,9 @@ Nodig: Node.js 22.
 cd tests
 npm ci
 npx playwright install chromium     # eenmalig
-npm test                            # laag 1 en 2
+npm test                            # laag 1, 1b en 2
 npm run motor                       # alleen laag 1
+npm run api                         # alleen laag 1b
 npm run browser                     # alleen laag 2
 npx playwright show-report rapport  # rapport met schermopnamen bekijken
 ```
@@ -42,6 +44,14 @@ Motortests (`npm run motor`):
 - Vijf planners, één dag (`testset_5_planners_1_dag.xlsx`): 42 van 46 beschikbare auto's = het exacte maximum met de werktijden van de voorbeeldmedewerkers; niets gesplitst; schrijfwijze en huisnummers juist.
 - Repair-pass (diepte 1): een onbezet bezoek wordt alsnog gepland door één ander bezoek naar een andere medewerker te verplaatsen.
 - Losse regels: bezoek als eenheid, `samePhysicalLocation()`, pauzeregels.
+
+API-tests (`npm run api`, `tests/api/reistijden.test.mjs`): roept de echte Azure Function van `/api/reistijden` aan met een nagebootste `fetch`, zodat OpenRouteService zelf niet nodig is.
+- Directe 200: geen herhaling.
+- Eén tijdelijke fout (500) gevolgd door 200: wordt één keer herhaald en lukt alsnog.
+- Twee keer 500, of aanhoudende 429 (rate limit): nette foutmelding na precies één herhaling, geen oneindige lus.
+- Een 400 van ORS (verzoek zelf is ongeldig): geen zinloze herhaling.
+- Timeout (ORS antwoordt niet): faalt netjes na één herhaling, of herstelt zichzelf als de herhaling wel lukt.
+- Elke aanroep aan ORS krijgt een `AbortSignal` mee (de timeout zelf).
 
 Browsertests (`npm run browser`):
 1. Laden en automatisch plannen

@@ -168,6 +168,23 @@ function sampleTechnischeDienst(){
     {id:'a_s3',wid:'w3',type:'vakantie',from:'2026-08-10',to:'2026-08-24',part:'',time:'',note:'Zomervakantie',at:0}];
   return d;
 }
+/* Verschuift alle datums in voorbeelddata in dezelfde mate, zodat de vroegste klusdatum op naarDatum
+   valt (de rest, inclusief verlof/afwezigheid, schuift exact evenveel mee — de onderlinge afstand in
+   dagen blijft dus hetzelfde). Gebruikt door "Voorbeelddata herstellen" in het echte scherm, zodat de
+   gebruiker meteen een planning ziet die vandaag begint in plaats van een vaste datum uit het verleden.
+   sample() zelf blijft de vaste datums geven (daar vertrouwen test- en sjablooncode op). */
+function schuifVoorbeelddata(d,naarDatum){
+  const anker=d.jobs.reduce((m,j)=>j.date&&(!m||j.date<m)?j.date:m,null);
+  if(!anker)return d;
+  const offset=Math.round((new Date(naarDatum+'T12:00:00')-new Date(anker+'T12:00:00'))/86400000);
+  const schuif=ds=>ds?addDays(ds,offset):ds;
+  d.jobs.forEach(j=>{if(j.date)j.date=schuif(j.date)});
+  (d.absences||[]).forEach(a=>{if(a.from)a.from=schuif(a.from);if(a.to)a.to=schuif(a.to)});
+  return d;
+}
+/* Vandaag, of (als vandaag in het weekend valt) de eerstvolgende werkdag — een weekenddag als
+   startpunt zou in de voorbeelddata klussen tonen op een dag dat geen enkele medewerker werkt. */
+function eerstvolgendeWerkdag(d){while(wday(d)===0||wday(d)===6)d=addDays(d,1);return d}
 /* data: de planning zoals de server die heeft geleverd. Op de server-versie is er geen lokale kopie meer. */
 function load(data){if(data)D=data;else if(!SERVER){try{const raw=typeof localStorage!=='undefined'&&localStorage.getItem(KEY);if(raw){const x=JSON.parse(raw);if(x&&x.version)D=x}}catch(e){}}if(!D)D=sample();/* Bij openen altijd vandaag; binnen hetzelfde tabblad (herladen) blijft de gekozen datum staan */S.date=todayIso();try{const sd=sessionStorage.getItem('wasroute.date');if(sd&&/^\d{4}-\d\d-\d\d$/.test(sd))S.date=sd}catch(e){}if(D.ui&&D.ui.pview)S.pview=D.ui.pview;index();D.workers.forEach(w=>{if(!w.token)w.token=randTok()});
   if(D.settings.maxPreTravel===undefined)D.settings.maxPreTravel=60;if(!D.settings.travelSource)D.settings.travelSource='schatting';

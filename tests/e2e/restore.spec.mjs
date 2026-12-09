@@ -85,3 +85,23 @@ test("Voorbeelddata herstellen ruimt ook berichten en gepubliceerde ritten van d
     .some(k => /^(token|route|status|msg|pod)\//.test(k))
   ).toBe(false);
 });
+
+// Gemeld: na "Voorbeelddata herstellen" stond de planning op een vaste datum uit het verleden
+// (2026-10-29 voor het wasprofiel) in plaats van op vandaag. Fix: schuifVoorbeelddata()/
+// eerstvolgendeWerkdag() in js/01-kern.js schuiven alle datums van de gegenereerde voorbeelddata op,
+// zodat de eerste klusdag op vandaag (of de eerstvolgende werkdag) valt.
+test("Voorbeelddata herstellen begint op vandaag, niet op een vaste datum uit het verleden", async ({ page, request }) => {
+  await resetServer(request);
+  await page.clock.setFixedTime(new Date("2026-12-14T09:00:00+01:00")); // een maandag
+  await openApp(page, "2026-01-05");
+
+  await page.locator(`[data-act=navto][data-to="instellingen:data"]`).evaluate(b => b.click());
+  const knop = page.locator(`[data-act="reset"]`);
+  await knop.click();
+  await knop.click();
+  await expect(page.locator("#toast")).toContainText("Voorbeelddata hersteld");
+
+  await expect.poll(() => page.evaluate(() => S.date)).toBe("2026-12-14");
+  await page.locator(`[data-act=navto][data-to="planning"]`).first().evaluate(b => b.click());
+  await expect(page.locator(".blk.job").first()).toBeVisible();
+});

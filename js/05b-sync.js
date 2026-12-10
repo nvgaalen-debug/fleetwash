@@ -10,9 +10,12 @@ let SYNC_READY=false;          // true zodra de serverplanning is geladen
 let PUSH_P=null, PUSH_DIRTY=false;
 
 // Wachtscherm of foutmelding in plaats van de planning
+// Kop komt uit document.title (al bij het laden van de pagina gezet op het profiel van deze deployment,
+// zie index.html), niet uit PRF.titel: PRF staat tijdens dit wachtscherm nog op het generieke 'wassen'
+// (profielKies('wassen',true) in js/01-kern.js), dus dat zou hier alsnog heel even "Wasroute Planner" tonen.
 function setLaden(html){
   const v=$('#view');if(!v)return;
-  v.innerHTML=`<section class="panel sec" style="margin-top:24px"><h2>${(PRF&&PRF.titel)||'Wasroute Planner'}</h2>${html}</section>`;
+  v.innerHTML=`<section class="panel sec" style="margin-top:24px"><h2>${esc(document.title)||'Planner'}</h2>${html}</section>`;
 }
 function startFout(msg){
   SYNC_READY=false;

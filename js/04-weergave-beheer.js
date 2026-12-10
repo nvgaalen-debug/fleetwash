@@ -791,7 +791,7 @@ function viewSettings(){
   data:`<section class="panel sec"><h2>Gegevens</h2>
   <p class="help">Gegevens worden in deze browser bewaard. Kopieer een back-up om ze elders te gebruiken of terug te zetten.</p>
   <p class="small muted">Versie van deze app: ${BUILD}</p>
-  <div class="row"><button class="btn" data-act="export">${I.copy} Back-up kopiëren</button><button class="btn" data-act="restore">${I.imp} Back-up terugzetten</button><button class="btn danger" data-act="reset">Voorbeelddata herstellen</button></div>
+  <div class="row"><button class="btn" data-act="export">${I.copy} Back-up kopiëren</button><button class="btn" data-act="restore">${I.imp} Back-up terugzetten</button><button class="btn danger" data-act="reset">Voorbeelddata herstellen</button><button class="btn danger" data-act="removesample">Voorbeelddata verwijderen</button></div>
 </section>`};
   if(S.setPage==='menu')return viewMenu();
   if(S.setPage==='api')return viewApi();

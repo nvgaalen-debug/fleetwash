@@ -10,10 +10,11 @@ test("Back-up terugzetten springt mee naar een datum met data (zoals Voorbeeldda
   // Open de app op een datum ver van de voorbeelddata, zoals een gebruiker die net een willekeurige dag bekijkt.
   await openApp(page, "2026-01-05");
 
-  // Een back-up van het autowas-profiel, zoals "Back-up kopiëren" die zou opleveren (vaste datums 2026-10-29/30).
+  // Een back-up van het autowas-profiel, zoals "Back-up kopiëren" die zou opleveren (drie weken voorbeelddata,
+  // eerste dag 2026-10-26).
   const backup = await page.evaluate(() => JSON.stringify(sample("wassen")));
   const eersteDatum = JSON.parse(backup).jobs[0].date;
-  expect(eersteDatum).toBe("2026-10-29");
+  expect(eersteDatum).toBe("2026-10-26");
 
   await page.locator(`[data-act=navto][data-to="instellingen:data"]`).evaluate(b => b.click());
   await page.locator(`[data-act="restore"]`).click();

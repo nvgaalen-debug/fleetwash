@@ -161,7 +161,10 @@ function parseSheet(rows,opts={}){
 const isSample=()=>D.customers.some(c=>/^c\d+$/.test(c.id))&&D.customers.some(c=>c.name==='Autobedrijf Van Dijk');
 function removeSample(){
   D.customers=D.customers.filter(c=>!/^c\d+$/.test(c.id));D.locations=D.locations.filter(l=>!/^l\d+$/.test(l.id));D.jobs=D.jobs.filter(j=>!/^j\d+$/.test(j.id));
-  delete D.plans['2026-10-29'];delete D.plans['2026-10-30'];index();
+  /* Voorbeelddata staat over meerdere weken (zie sample()); ruim elke dag op die daardoor geen
+     opdrachten meer overhoudt, in plaats van twee vaste datums te verwachten. */
+  for(const dt of Object.keys(D.plans))if(!D.jobs.some(j=>j.date===dt))delete D.plans[dt];
+  index();
 }
 let XIMP=null;
 const todayIso=()=>new Date().toISOString().slice(0,10);
@@ -662,8 +665,8 @@ function viewBC(){
     <select class="mini" data-bcmonth aria-label="Maand">${ms.map(m=>`<option value="${m}"${m===BCST.month?' selected':''}>${esc(fdate(m+'-01',{month:'long',year:'numeric'}))}</option>`).join('')}</select>
     <span class="sp"></span><button class="btn sm" data-act="bcref">Ververs</button>${SERVER&&!BCST.demo?`<button class="btn sm primary" data-act="bcsend"${BCST.loading||BCST.sending?' disabled':''}>${BCST.sending?'Versturen\u2026':'Verstuur naar BC'}</button>`:''}</div>
     ${bcSyncLine()}
-    <p class="hint" style="margin:0">${SERVER?'Met <b>Verstuur naar BC</b> gaan de regels van deze maand naar Business Central. Opnieuw versturen is veilig: alleen nieuwe en gewijzigde regels gaan mee, en wat je hier op "Naar BC: nee" zet, krijgt in BC de status Vervallen.':'De koppeling met Business Central werkt in de Netlify-versie.'} Dit overzicht laat zien wat er per maand naar BC gaat: gereedmeldingen als factureerbare regel, en meldingen "niet gelukt" volgens de instelling per klant. Met de knop <b>Naar BC</b> wijk je per melding af van die instelling.</p>
-    ${BCST.demo?'<p class="small" style="margin:0;color:var(--warn)">Voorbeeldgegevens: hier zijn geen echte meldingen beschikbaar. In de Netlify-versie zie je de meldingen van je medewerkers.</p>':''}
+    <p class="hint" style="margin:0">${SERVER?'Met <b>Verstuur naar BC</b> gaan de regels van deze maand naar Business Central. Opnieuw versturen is veilig: alleen nieuwe en gewijzigde regels gaan mee, en wat je hier op "Naar BC: nee" zet, krijgt in BC de status Vervallen.':'De koppeling met Business Central werkt op een gehoste versie van deze app.'} Dit overzicht laat zien wat er per maand naar BC gaat: gereedmeldingen als factureerbare regel, en meldingen "niet gelukt" volgens de instelling per klant. Met de knop <b>Naar BC</b> wijk je per melding af van die instelling.</p>
+    ${BCST.demo?'<p class="small" style="margin:0;color:var(--warn)">Voorbeeldgegevens: hier zijn geen echte meldingen beschikbaar. Op een gehoste versie zie je de meldingen van je medewerkers.</p>':''}
     ${BCST.err?`<p class="small" style="margin:0;color:var(--bad)">${esc(BCST.err)}</p>`:''}${BCST.loading?'<p class="hint" style="margin:0">Meldingen ophalen…</p>':''}
     ${missC.length||missT.length?`<div class="bcwarn"><b>Nog niet compleet voor BC:</b> ${missC.length?`${missC.length} klant(en) zonder debiteurnummer (${missC.slice(0,4).map(c=>`<button class="linkbtn" data-act="editcus" data-id="${c.id}">${esc(c.name)}</button>`).join(', ')})`:''}${missC.length&&missT.length?' · ':''}${missT.length?`${missT.length} type(s) zonder artikelnummer (${missT.map(t=>`<button class="linkbtn" data-act="edittype" data-id="${t.id}">${esc(t.name)}</button>`).join(', ')})`:''}</div>`:''}
     ${sum?`<div class="tbl-wrap"><table><thead><tr><th>Klant</th><th>Gereed</th><th>Niet gelukt</th><th>Niet beschikbaar</th><th>Factureerbaar</th><th>Niet gelukt naar BC</th><th></th></tr></thead><tbody>${sum}</tbody></table></div>`:''}</section>
@@ -689,11 +692,11 @@ async function bcSend(confirm){
 }
 function bcConfirm(msg){FORM=null;$('#modal').innerHTML=`<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="bcT" style="width:min(520px,100%)"><h3 id="bcT">Veel regels op Vervallen</h3><p>${esc(msg)}</p><div class="dlg-foot"><button class="btn" data-act="dlgx">Annuleren</button><span class="sp"></span><button class="btn danger" data-act="bcsendok">Toch versturen</button></div></div>`;$('#modal').hidden=false}
 async function bcTest(){
-  try{const d=await withPw(()=>api('/api/bc-sync?test=1'));FORM=null;D.apiTest={...(D.apiTest||{}),bc:{ok:!!d.chosen,at:Date.now(),env:d.environment,company:((d.companies||[]).find(c=>c.id===d.chosen)||{}).name||'',error:d.chosen?'':'Geen bedrijf gekozen: zet BC_COMPANY_NAME in Netlify'}};save();if(S.tab==='instellingen')render();
+  try{const d=await withPw(()=>api('/api/bc-sync?test=1'));FORM=null;D.apiTest={...(D.apiTest||{}),bc:{ok:!!d.chosen,at:Date.now(),env:d.environment,company:((d.companies||[]).find(c=>c.id===d.chosen)||{}).name||'',error:d.chosen?'':'Geen bedrijf gekozen: zet BC_COMPANY_NAME in de omgevingsinstellingen'}};save();if(S.tab==='instellingen')render();
     $('#modal').innerHTML=`<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="btT" style="width:min(560px,100%)"><h3 id="btT">Koppeling met Business Central werkt</h3>
       <p>Ingelogd in omgeving <b>${esc(d.environment)}</b>. Bedrijven in deze omgeving:</p>
       <ul>${d.companies.map(c=>`<li>${esc(c.name)}${c.id===d.chosen?' <span class="chip ok">gekozen</span>':''}</li>`).join('')}</ul>
-      ${d.chosen?'':`<p class="hint" style="color:var(--warn)">Er is nog geen bedrijf gekozen. Zet in Netlify <b>BC_COMPANY_NAME</b> op een van de namen hierboven en deploy opnieuw.</p>`}
+      ${d.chosen?'':`<p class="hint" style="color:var(--warn)">Er is nog geen bedrijf gekozen. Zet in de omgevingsinstellingen <b>BC_COMPANY_NAME</b> op een van de namen hierboven en deploy opnieuw.</p>`}
       <div class="dlg-foot"><span class="sp"></span><button class="btn primary" data-act="dlgx">Sluiten</button></div></div>`;$('#modal').hidden=false}
   catch(e){D.apiTest={...(D.apiTest||{}),bc:{ok:false,at:Date.now(),error:apiErr(e)}};save();if(S.tab==='instellingen')render();toast('Koppeling testen: '+apiErr(e))}
 }

@@ -76,7 +76,7 @@ function orsMissing(pts){let n=0;const c=D.ors||{};for(const a of pts)for(const 
 let ORSBUSY=false;
 async function fetchORS(dates,opts={}){
   const q=!!opts.quiet,say=m=>{if(!q)toast(m)};
-  if(!SERVER){say('OpenRouteService werkt in de Netlify-versie, met ORS_API_KEY in Netlify.');return{got:0}}
+  if(!SERVER){say('OpenRouteService werkt op een gehoste versie van deze app, met ORS_API_KEY in de omgevingsinstellingen.');return{got:0}}
   if(ORSBUSY)return{got:0};const pts=orsPointsFor(dates);if(pts.length<2){say('Er zijn nog geen locaties om rijtijden voor op te halen.');return{got:0}}
   D.ors=D.ors||{};const B=40,blocks=[];
   for(let i=0;i<pts.length;i+=B)for(let j=0;j<pts.length;j+=B){const I=pts.slice(i,i+B),J=pts.slice(j,j+B);if(I.some(a=>J.some(b=>a!==b&&!D.ors[orsKey(a,b)])))blocks.push([I,J])}
@@ -122,7 +122,7 @@ function pdokAfterSave(loc){
     .catch(e=>{if(e&&e.code==='pw')askPw(()=>pdokAfterSave(loc))});
 }
 async function pdokImprove(){
-  if(!SERVER){toast('PDOK werkt in de Netlify-versie.');return}
+  if(!SERVER){toast('PDOK werkt op een gehoste versie van deze app.');return}
   const locs=D.locations.filter(needsPdok);if(!locs.length){toast('Alle locaties hebben al een exacte positie.');return}
   try{const r=await pdokLocations(locs,(a,b)=>toast(`Posities opzoeken via PDOK… ${a} van ${b}`));save();render();
     toast(`${r.ok} van ${r.total} locaties hebben nu een exacte positie.${r.fail.length?` ${r.fail.length} niet gevonden; controleer het adres (zie kolom Positie).`:''}${useORS()&&r.ok?' Haal daarna de rijtijden opnieuw op.':''}`)}

@@ -51,6 +51,23 @@ let JOB={},LOC={},CUS={},WRK={},TYP={};
 if(typeof profielKies==='function')profielKies('wassen',true);
 function index(){if(typeof profielKies==='function')profielKies((D.settings&&D.settings.profiel)||'wassen');if(typeof physReset==='function')physReset();JOB={};LOC={};CUS={};WRK={};TYP={};D.jobs.forEach(x=>JOB[x.id]=x);D.locations.forEach(x=>LOC[x.id]=x);D.customers.forEach(x=>CUS[x.id]=x);D.workers.forEach(x=>WRK[x.id]=x);if(!D.absences)migrateAbsences();(D.absences||[]).forEach(a=>{if(a.type==='ziek')a.note=''});(D.sickLog||[]).forEach(x=>{if(!x.type||x.type==='ziek')x.note='Ziek'});syncAbsences();D.types.forEach(x=>TYP[x.id]=x)}
 function rng(seed){return()=>(seed=(seed*1664525+1013904223)%4294967296)/4294967296}
+/* Aantal weken dat de voorbeelddata (per profiel) bestrijkt. */
+const VB_WEKEN=3;
+/* Verdeelt de bezoeken van één klant/locatie rond-robin over de vijf werkdagen van de week (ma..vr,
+   doorlopend over de klanten heen — zo krijgt elke werkdag iets te zien in plaats van maar twee vaste
+   klusdagen), en laat elk bezoek VB_WEKEN keer terugkomen, telkens 7 dagen later — zoals bij
+   terugkerend werk bij vaste klanten past. bezoeken: [[n,type,from,to,prio],...] (geen datum: die komt
+   uit het rond-robin-slot). maandag = maandag van de eerste week. slotStart = eerstvolgende vrije
+   weekdag-slot (0=ma..4=vr), wordt doorgegeven/teruggegeven zodat opeenvolgende klanten niet dezelfde
+   dag krijgen. maak(datum,type,from,to,prio) wordt per losse opdracht aangeroepen. */
+function vbJobs(bezoeken,maandag,slotStart,maak){
+  let slot=slotStart;
+  bezoeken.forEach(([n,type,from,to,prio])=>{
+    const dag=slot%5;slot++;
+    for(let w=0;w<VB_WEKEN;w++){const datum=addDays(maandag,w*7+dag);for(let k=0;k<n;k++)maak(datum,type,from,to,prio)}
+  });
+  return slot;
+}
 /* Voorbeelddata: per profiel een eigen, passend voorbeeld. Zonder opgegeven profiel wordt het actieve (of anders wassen) gebruikt. */
 function sample(profielId){
   const id=profielId||(typeof PRF!=='undefined'&&PRF&&PRF.id)||'wassen';
@@ -66,40 +83,44 @@ function sampleWassen(){
   const d={version:1,settings:{urbanKm:6,urbanSpeed:35,roadSpeed:80,roadFactor:1.3,parkMin:5,minTravel:6,pauseMin:30,pauseAt:'12:00',pauseMinDay:330,kmWeight:0.3,startAtFirst:true,endAtLast:false,maxPreTravel:60},
     types:[{id:'buiten',name:'Buitenwas',dur:20,skill:''},{id:'interieur',name:'Interieur',dur:30,skill:''},{id:'compleet',name:'Compleet in + uit',dur:45,skill:''},{id:'bedrijfswagen',name:'Bedrijfswagen / bus',dur:40,skill:'bedrijfswagens'},{id:'coating',name:'Lak & coating',dur:90,skill:'coating'}],
     customers:[],locations:[],jobs:[],workers:[],plans:{}};
-  const A='2026-10-29',B='2026-10-30';
+  /* MAANDAG: maandag van de eerste van de drie weken die de voorbeelddata nu bestrijkt (zie vbJobs
+     hierboven). Elk bezoek hieronder heeft geen vaste datum meer, alleen nog een aantal/type/tijdvenster/
+     prioriteit — welke werkdag en welke van de drie weken het wordt, bepaalt vbJobs rond-robin. */
+  const MAANDAG='2026-10-26';
   const SPEC=[
-   ['Autobedrijf Van Dijk','Peter van Dijk','0418 512 340','Showroom','Industrieweg 12','5301 LK','Zaltbommel',51.8175,5.2620,[[A,2,'compleet','08:00','12:00',2],[A,2,'buiten','08:00','12:00',2],[B,3,'buiten','08:00','11:00',2]]],
-   ['Leasecentrum Brabant','Ingrid Smits','073 610 22 90','Uitleverlocatie','Ertveldweg 8','5222 AJ',"'s-Hertogenbosch",51.7100,5.3150,[[A,3,'buiten','09:00','16:00',2],[A,2,'interieur','09:00','16:00',2]]],
-   ['Gemeente Tiel','Ruud Hendriks','0344 637 100','Gemeentewerf','Kellenseweg 5','4004 JH','Tiel',51.8930,5.4050,[[A,3,'bedrijfswagen','10:00','15:00',3]]],
-   ['Bouwbedrijf Merwede','Anouk de Groot','0183 640 818','Bouwdepot','Avelingen-West 30','4207 HH','Gorinchem',51.8400,4.9900,[[A,3,'bedrijfswagen','07:30','11:00',2]]],
-   ['Zorggroep Rivierenland','Hanneke Vos','0345 532 600','Locatie De Plantage','Plantage 2','4105 PB','Culemborg',51.9500,5.2400,[[A,4,'compleet','','',1]]],
-   ['Autohuis Lage Weide','Kees Mulder','030 241 77 00','Werkplaats','Cartesiusweg 90','3542 AA','Utrecht',52.1030,5.0680,[[A,3,'compleet','08:00','13:00',3],[A,2,'buiten','08:00','13:00',3],[B,2,'compleet','09:00','14:00',2]]],
-   ['Kantoorpark Laagraven','Facilitair bureau','030 600 45 45','Parkeerdek P2','Laagraven 3','3439 LG','Nieuwegein',52.0350,5.0950,[[A,3,'buiten','','',1]]],
-   ['Studio Glans','Mila Koster','06 4123 8812','Showroom','Meidoornkade 14','3991 AE','Houten',52.0300,5.1600,[[A,2,'coating','09:00','17:00',2]]],
-   ['Fleet Strijp','Bas Willems','040 250 90 90','Hoofdkantoor','Torenallee 20','5617 BC','Eindhoven',51.4480,5.4550,[[A,2,'compleet','08:30','14:00',2],[A,2,'interieur','08:30','14:00',2],[B,2,'buiten','','',1]]],
-   ['Installatietechniek Helmond','Sandra Verhoeven','0492 555 010','Depot','Varenschut 4','5705 DK','Helmond',51.4700,5.6500,[[A,3,'bedrijfswagen','13:00','17:00',2]]],
-   ['Logistiek Veghel','Erik van Rooij','0413 380 200','DC Noord','Doornhoek 3800','5466 SB','Veghel',51.6150,5.5400,[[A,2,'buiten','','',1],[A,1,'compleet','','',1]]],
-   ['Notariskantoor Oss','mr. J. Claassen','0412 640 640','Kantoor','Molenstraat 50','5342 CB','Oss',51.7700,5.5300,[[A,2,'interieur','08:00','10:30',3]]],
-   ['Hotel De Eemhof','Receptie','033 422 10 00','Gastenparkeerplaats','Stichtse Rotonde 11','3824 MA','Amersfoort',52.1700,5.4100,[[A,2,'compleet','10:00','16:00',1]]]
+   ['Autobedrijf Van Dijk','Peter van Dijk','0418 512 340','Showroom','Industrieweg 12','5301 LK','Zaltbommel',51.8175,5.2620,[[2,'compleet','08:00','12:00',2],[2,'buiten','08:00','12:00',2],[3,'buiten','08:00','11:00',2]]],
+   ['Leasecentrum Brabant','Ingrid Smits','073 610 22 90','Uitleverlocatie','Ertveldweg 8','5222 AJ',"'s-Hertogenbosch",51.7100,5.3150,[[3,'buiten','09:00','16:00',2],[2,'interieur','09:00','16:00',2]]],
+   ['Gemeente Tiel','Ruud Hendriks','0344 637 100','Gemeentewerf','Kellenseweg 5','4004 JH','Tiel',51.8930,5.4050,[[3,'bedrijfswagen','10:00','15:00',3]]],
+   ['Bouwbedrijf Merwede','Anouk de Groot','0183 640 818','Bouwdepot','Avelingen-West 30','4207 HH','Gorinchem',51.8400,4.9900,[[3,'bedrijfswagen','07:30','11:00',2]]],
+   ['Zorggroep Rivierenland','Hanneke Vos','0345 532 600','Locatie De Plantage','Plantage 2','4105 PB','Culemborg',51.9500,5.2400,[[4,'compleet','','',1]]],
+   ['Autohuis Lage Weide','Kees Mulder','030 241 77 00','Werkplaats','Cartesiusweg 90','3542 AA','Utrecht',52.1030,5.0680,[[3,'compleet','08:00','13:00',3],[2,'buiten','08:00','13:00',3],[2,'compleet','09:00','14:00',2]]],
+   ['Kantoorpark Laagraven','Facilitair bureau','030 600 45 45','Parkeerdek P2','Laagraven 3','3439 LG','Nieuwegein',52.0350,5.0950,[[3,'buiten','','',1]]],
+   ['Studio Glans','Mila Koster','06 4123 8812','Showroom','Meidoornkade 14','3991 AE','Houten',52.0300,5.1600,[[2,'coating','09:00','17:00',2]]],
+   ['Fleet Strijp','Bas Willems','040 250 90 90','Hoofdkantoor','Torenallee 20','5617 BC','Eindhoven',51.4480,5.4550,[[2,'compleet','08:30','14:00',2],[2,'interieur','08:30','14:00',2],[2,'buiten','','',1]]],
+   ['Installatietechniek Helmond','Sandra Verhoeven','0492 555 010','Depot','Varenschut 4','5705 DK','Helmond',51.4700,5.6500,[[3,'bedrijfswagen','13:00','17:00',2]]],
+   ['Logistiek Veghel','Erik van Rooij','0413 380 200','DC Noord','Doornhoek 3800','5466 SB','Veghel',51.6150,5.5400,[[2,'buiten','','',1],[1,'compleet','','',1]]],
+   ['Notariskantoor Oss','mr. J. Claassen','0412 640 640','Kantoor','Molenstraat 50','5342 CB','Oss',51.7700,5.5300,[[2,'interieur','08:00','10:30',3]]],
+   ['Hotel De Eemhof','Receptie','033 422 10 00','Gastenparkeerplaats','Stichtse Rotonde 11','3824 MA','Amersfoort',52.1700,5.4100,[[2,'compleet','10:00','16:00',1]]]
   ];
+  let slot=0;
   SPEC.forEach((s,i)=>{const cid='c'+(i+1),lid='l'+(i+1);
     d.customers.push({id:cid,name:s[0],contact:s[1],phone:s[2],email:''});
     d.locations.push({id:lid,customerId:cid,name:s[3],address:s[4],postcode:s[5],city:s[6],lat:s[7],lng:s[8],geo:'manual'});
-    s[9].forEach(([date,n,type,from,to,prio])=>{for(let k=0;k<n;k++){const van=type==='bedrijfswagen';d.jobs.push({id:'j'+(d.jobs.length+1),plate:plate(),vehicle:(van?VANS:CARS)[Math.floor(r()*(van?VANS:CARS).length)],locationId:lid,date,from,to,type,duration:'',priority:prio,notes:''})}});
+    slot=vbJobs(s[9],MAANDAG,slot,(date,type,from,to,prio)=>{const van=type==='bedrijfswagen';d.jobs.push({id:'j'+(d.jobs.length+1),plate:plate(),vehicle:(van?VANS:CARS)[Math.floor(r()*(van?VANS:CARS).length)],locationId:lid,date,from,to,type,duration:'',priority:prio,notes:''})});
   });
   d.workers=[
    {id:'w1',name:'Mark de Vries',postcode:'5301 BK',city:'Zaltbommel',lat:51.810,lng:5.248,geo:'pc4',start:'08:00',end:'16:30',days:[1,2,3,4,5],absent:[],skills:['bedrijfswagens'],color:0},
    {id:'w2',name:'Sanne Jansen',postcode:'3523 CK',city:'Utrecht',lat:52.070,lng:5.110,geo:'pc4',start:'07:30',end:'16:00',days:[1,2,3,4,5],absent:[],skills:['coating'],color:1},
    {id:'w3',name:'Youssef El Amrani',postcode:'5615 AB',city:'Eindhoven',lat:51.450,lng:5.470,geo:'pc4',start:'08:00',end:'17:00',days:[1,2,3,4,5],absent:[],skills:['bedrijfswagens','coating'],color:2},
    {id:'w4',name:'Lisa Bakker',postcode:'4001 AA',city:'Tiel',lat:51.886,lng:5.429,geo:'pc4',start:'08:30',end:'15:00',days:[1,2,3,4],absent:[],skills:[],color:3},
-   {id:'w5',name:'Tom Peters',postcode:'6511 AB',city:'Nijmegen',lat:51.842,lng:5.853,geo:'pc4',start:'08:00',end:'16:30',days:[1,2,3,4,5],absent:['2026-10-29'],skills:['bedrijfswagens'],color:4}
+   {id:'w5',name:'Tom Peters',postcode:'6511 AB',city:'Nijmegen',lat:51.842,lng:5.853,geo:'pc4',start:'08:00',end:'16:30',days:[1,2,3,4,5],absent:[MAANDAG],skills:['bedrijfswagens'],color:4}
   ];
   d.workers.forEach((w,i)=>{w.token=randTok();w.leaveDays=[25,25,24,20,25][i]});
-  d.absences=[{id:'a_s1',wid:'w5',type:'vakantie',from:'2026-10-29',to:'2026-10-30',part:'',time:'',note:'Herfstvakantie',at:0},
-    {id:'a_s2',wid:'w2',type:'training',from:'2026-11-12',to:'2026-11-12',part:'',time:'',note:'Cursus keramische coating',at:0},
-    {id:'a_s3',wid:'w3',type:'arts',from:'2026-11-04',to:'2026-11-04',part:'laat',time:'10:00',note:'Tandarts',at:0},
-    {id:'a_s4',wid:'w1',type:'vakantie',from:'2026-08-03',to:'2026-08-21',part:'',time:'',note:'Zomervakantie',at:0},
-    {id:'a_s5',wid:'w4',type:'vrij',from:'2026-11-19',to:'2026-11-19',part:'',time:'',note:'',at:0}];
+  d.absences=[{id:'a_s1',wid:'w5',type:'vakantie',from:MAANDAG,to:addDays(MAANDAG,1),part:'',time:'',note:'Herfstvakantie',at:0},
+    {id:'a_s2',wid:'w2',type:'training',from:addDays(MAANDAG,9),to:addDays(MAANDAG,9),part:'',time:'',note:'Cursus keramische coating',at:0},
+    {id:'a_s3',wid:'w3',type:'arts',from:addDays(MAANDAG,3),to:addDays(MAANDAG,3),part:'laat',time:'10:00',note:'Tandarts',at:0},
+    {id:'a_s4',wid:'w1',type:'vakantie',from:addDays(MAANDAG,-87),to:addDays(MAANDAG,-69),part:'',time:'',note:'Zomervakantie',at:0},
+    {id:'a_s5',wid:'w4',type:'vrij',from:addDays(MAANDAG,16),to:addDays(MAANDAG,16),part:'',time:'',note:'',at:0}];
   return d;
 }
 function sampleSchoonmaak(){
@@ -109,18 +130,19 @@ function sampleSchoonmaak(){
   const d={version:1,settings:{profiel:'schoonmaak-gebouwen',urbanKm:6,urbanSpeed:35,roadSpeed:80,roadFactor:1.3,parkMin:5,minTravel:6,pauseMin:30,pauseAt:'12:00',pauseMinDay:330,kmWeight:0.3,startAtFirst:true,endAtLast:false,maxPreTravel:60},
     types:[{id:'dagelijks',name:'Dagelijkse schoonmaak',dur:20,skill:''},{id:'intensief',name:'Intensieve schoonmaak',dur:45,skill:''},{id:'sanitair',name:'Sanitair dieptereiniging',dur:35,skill:''},{id:'vloeren',name:'Vloeronderhoud (machinaal)',dur:60,skill:'vloeren'},{id:'ramen',name:'Ramen zemen',dur:30,skill:'ramen'}],
     customers:[],locations:[],jobs:[],workers:[],plans:{}};
-  const A='2026-11-17',B='2026-11-18';
+  const MAANDAG='2026-11-16';
   const SPEC=[
-   ['Kantoorgebouw Stadsplateau','Monique Rietveld','030 230 11 00','Hoofdgebouw','Stadsplateau 1','3521 AZ','Utrecht',52.089,5.110,[[A,2,'dagelijks','07:30','09:00',2],[A,1,'ramen','07:30','09:00',1],[B,2,'dagelijks','07:30','09:00',2]]],
-   ['Stadhuis Nieuwegein','Pieter Kooij','030 607 14 11','Publiekshal','Stadsplein 1','3431 LZ','Nieuwegein',52.029,5.087,[[A,1,'intensief','08:00','12:00',2],[A,1,'sanitair','08:00','12:00',3]]],
-   ['Bibliotheek Houten','Saskia Dekker','030 639 24 11','Hoofdvestiging','Onderdoor 25','3995 DW','Houten',52.028,5.168,[[A,2,'dagelijks','13:00','14:00',2]]],
-   ['Zorgcentrum De Burcht','Omar Haddadi','033 461 23 00','Begane grond','Burcht 2','3811 AA','Amersfoort',52.156,5.387,[[A,1,'vloeren','14:00','17:00',2],[B,2,'dagelijks','07:00','09:00',2]]],
-   ['Bedrijfsverzamelgebouw De Hoef','Lotte Brands','030 605 77 00','Centrale hal','De Hoef 6','3433 JA','Nieuwegein',52.035,5.095,[[B,1,'ramen','09:00','12:00',1],[B,2,'dagelijks','09:00','12:00',2]]]
+   ['Kantoorgebouw Stadsplateau','Monique Rietveld','030 230 11 00','Hoofdgebouw','Stadsplateau 1','3521 AZ','Utrecht',52.089,5.110,[[2,'dagelijks','07:30','09:00',2],[1,'ramen','07:30','09:00',1],[2,'dagelijks','07:30','09:00',2]]],
+   ['Stadhuis Nieuwegein','Pieter Kooij','030 607 14 11','Publiekshal','Stadsplein 1','3431 LZ','Nieuwegein',52.029,5.087,[[1,'intensief','08:00','12:00',2],[1,'sanitair','08:00','12:00',3]]],
+   ['Bibliotheek Houten','Saskia Dekker','030 639 24 11','Hoofdvestiging','Onderdoor 25','3995 DW','Houten',52.028,5.168,[[2,'dagelijks','13:00','14:00',2]]],
+   ['Zorgcentrum De Burcht','Omar Haddadi','033 461 23 00','Begane grond','Burcht 2','3811 AA','Amersfoort',52.156,5.387,[[1,'vloeren','14:00','17:00',2],[2,'dagelijks','07:00','09:00',2]]],
+   ['Bedrijfsverzamelgebouw De Hoef','Lotte Brands','030 605 77 00','Centrale hal','De Hoef 6','3433 JA','Nieuwegein',52.035,5.095,[[1,'ramen','09:00','12:00',1],[2,'dagelijks','09:00','12:00',2]]]
   ];
+  let slot=0;
   SPEC.forEach((s,i)=>{const cid='c'+(i+1),lid='l'+(i+1);
     d.customers.push({id:cid,name:s[0],contact:s[1],phone:s[2],email:''});
     d.locations.push({id:lid,customerId:cid,name:s[3],address:s[4],postcode:s[5],city:s[6],lat:s[7],lng:s[8],geo:'manual'});
-    s[9].forEach(([date,n,type,from,to,prio])=>{for(let k=0;k<n;k++){const ram=type==='ramen';d.jobs.push({id:'j'+(d.jobs.length+1),plate:room(),vehicle:(ram?GEVELS:ROOMS)[Math.floor(r()*(ram?GEVELS:ROOMS).length)],locationId:lid,date,from,to,type,duration:'',priority:prio,notes:''})}});
+    slot=vbJobs(s[9],MAANDAG,slot,(date,type,from,to,prio)=>{const ram=type==='ramen';d.jobs.push({id:'j'+(d.jobs.length+1),plate:room(),vehicle:(ram?GEVELS:ROOMS)[Math.floor(r()*(ram?GEVELS:ROOMS).length)],locationId:lid,date,from,to,type,duration:'',priority:prio,notes:''})});
   });
   d.workers=[
    {id:'w1',name:'Fatima Idrissi',postcode:'3511 CK',city:'Utrecht',lat:52.092,lng:5.118,geo:'pc4',start:'07:00',end:'15:30',days:[1,2,3,4,5],absent:[],skills:['vloeren'],color:0},
@@ -129,9 +151,9 @@ function sampleSchoonmaak(){
    {id:'w4',name:'Niek Hofman',postcode:'3811 AA',city:'Amersfoort',lat:52.156,lng:5.387,geo:'pc4',start:'07:00',end:'15:00',days:[1,2,3,4],absent:[],skills:[],color:3}
   ];
   d.workers.forEach((w,i)=>{w.token=randTok();w.leaveDays=[25,24,25,20][i]});
-  d.absences=[{id:'a_s1',wid:'w3',type:'training',from:'2026-11-20',to:'2026-11-20',part:'',time:'',note:'Cursus hoogwerkerzeem',at:0},
-    {id:'a_s2',wid:'w2',type:'arts',from:'2026-11-17',to:'2026-11-17',part:'laat',time:'10:00',note:'Huisarts',at:0},
-    {id:'a_s3',wid:'w4',type:'vakantie',from:'2026-08-10',to:'2026-08-24',part:'',time:'',note:'Zomervakantie',at:0}];
+  d.absences=[{id:'a_s1',wid:'w3',type:'training',from:addDays(MAANDAG,4),to:addDays(MAANDAG,4),part:'',time:'',note:'Cursus hoogwerkerzeem',at:0},
+    {id:'a_s2',wid:'w2',type:'arts',from:addDays(MAANDAG,1),to:addDays(MAANDAG,1),part:'laat',time:'10:00',note:'Huisarts',at:0},
+    {id:'a_s3',wid:'w4',type:'vakantie',from:addDays(MAANDAG,-98),to:addDays(MAANDAG,-84),part:'',time:'',note:'Zomervakantie',at:0}];
   return d;
 }
 function sampleTechnischeDienst(){
@@ -140,21 +162,22 @@ function sampleTechnischeDienst(){
   const d={version:1,settings:{profiel:'technische-dienst',urbanKm:6,urbanSpeed:35,roadSpeed:80,roadFactor:1.3,parkMin:5,minTravel:6,pauseMin:30,pauseAt:'12:00',pauseMinDay:330,kmWeight:0.3,startAtFirst:true,endAtLast:false,maxPreTravel:60},
     types:[{id:'cv-onderhoud',name:'CV-onderhoud',dur:45,skill:'gas'},{id:'reparatie',name:'Reparatie apparaat',dur:60,skill:''},{id:'storing',name:'Storing verhelpen',dur:40,skill:''},{id:'keuring',name:'Veiligheidskeuring',dur:30,skill:'keuring'},{id:'installatie',name:'Nieuwe installatie',dur:90,skill:'gas'}],
     customers:[],locations:[],jobs:[],workers:[],plans:{}};
-  const A='2026-11-17',B='2026-11-18';
+  const MAANDAG='2026-11-16';
   const SPEC=[
-   ['Fam. de Wit','Karin de Wit','030 271 44 10','Thuis','Vogelzand 14','3514 GV','Utrecht',52.085,5.115,[[A,1,'cv-onderhoud','09:00','11:00',2]]],
-   ['Dhr. Scholten','Bert Scholten','030 605 90 21','Thuis','Componistenlaan 22','3438 SH','Nieuwegein',52.031,5.090,[[A,1,'storing','09:30','10:30',3]]],
-   ['Fam. Al-Amin','Yasmin Al-Amin','030 637 10 45','Thuis','Castellumlaan 5','3992 XL','Houten',52.034,5.162,[[A,1,'reparatie','11:00','13:00',2]]],
-   ['Mw. Hendriksen','Joke Hendriksen','033 472 20 18','Thuis','Ringweg-Randenbroek 88','3816 NC','Amersfoort',52.148,5.378,[[A,1,'keuring','13:30','14:30',2]]],
-   ['Dhr. en Mw. Peeters','Wim Peeters','030 605 33 09','Thuis','Vreeswijksestraatweg 12','3433 PE','Nieuwegein',52.021,5.088,[[B,1,'installatie','08:00','11:00',2]]],
-   ['Fam. Dijkstra','Anneke Dijkstra','030 637 45 02','Thuis','Loerikseweg 3','3992 BA','Houten',52.037,5.155,[[B,1,'cv-onderhoud','09:00','11:00',2]]],
-   ['Dhr. Yilmaz','Serkan Yilmaz','030 273 18 60','Thuis','Rubenslaan 44','3523 BK','Utrecht',52.078,5.108,[[B,1,'storing','11:30','12:30',3]]],
-   ['Mw. Bakker','Ineke Bakker','033 465 02 77','Thuis','Smitsweg 9','3811 ED','Amersfoort',52.158,5.390,[[B,1,'reparatie','13:00','15:00',2]]]
+   ['Fam. de Wit','Karin de Wit','030 271 44 10','Thuis','Vogelzand 14','3514 GV','Utrecht',52.085,5.115,[[1,'cv-onderhoud','09:00','11:00',2]]],
+   ['Dhr. Scholten','Bert Scholten','030 605 90 21','Thuis','Componistenlaan 22','3438 SH','Nieuwegein',52.031,5.090,[[1,'storing','09:30','10:30',3]]],
+   ['Fam. Al-Amin','Yasmin Al-Amin','030 637 10 45','Thuis','Castellumlaan 5','3992 XL','Houten',52.034,5.162,[[1,'reparatie','11:00','13:00',2]]],
+   ['Mw. Hendriksen','Joke Hendriksen','033 472 20 18','Thuis','Ringweg-Randenbroek 88','3816 NC','Amersfoort',52.148,5.378,[[1,'keuring','13:30','14:30',2]]],
+   ['Dhr. en Mw. Peeters','Wim Peeters','030 605 33 09','Thuis','Vreeswijksestraatweg 12','3433 PE','Nieuwegein',52.021,5.088,[[1,'installatie','08:00','11:00',2]]],
+   ['Fam. Dijkstra','Anneke Dijkstra','030 637 45 02','Thuis','Loerikseweg 3','3992 BA','Houten',52.037,5.155,[[1,'cv-onderhoud','09:00','11:00',2]]],
+   ['Dhr. Yilmaz','Serkan Yilmaz','030 273 18 60','Thuis','Rubenslaan 44','3523 BK','Utrecht',52.078,5.108,[[1,'storing','11:30','12:30',3]]],
+   ['Mw. Bakker','Ineke Bakker','033 465 02 77','Thuis','Smitsweg 9','3811 ED','Amersfoort',52.158,5.390,[[1,'reparatie','13:00','15:00',2]]]
   ];
+  let slot=0;
   SPEC.forEach((s,i)=>{const cid='c'+(i+1),lid='l'+(i+1);
     d.customers.push({id:cid,name:s[0],contact:s[1],phone:s[2],email:''});
     d.locations.push({id:lid,customerId:cid,name:s[3],address:s[4],postcode:s[5],city:s[6],lat:s[7],lng:s[8],geo:'manual'});
-    s[9].forEach(([date,n,type,from,to,prio])=>{for(let k=0;k<n;k++){d.jobs.push({id:'j'+(d.jobs.length+1),plate:order(),vehicle:APPARATEN[Math.floor(r()*APPARATEN.length)],locationId:lid,date,from,to,type,duration:'',priority:prio,notes:''})}});
+    slot=vbJobs(s[9],MAANDAG,slot,(date,type,from,to,prio)=>{d.jobs.push({id:'j'+(d.jobs.length+1),plate:order(),vehicle:APPARATEN[Math.floor(r()*APPARATEN.length)],locationId:lid,date,from,to,type,duration:'',priority:prio,notes:''})});
   });
   d.workers=[
    {id:'w1',name:'Robin Dekker',postcode:'3511 AB',city:'Utrecht',lat:52.090,lng:5.120,geo:'pc4',start:'07:30',end:'16:00',days:[1,2,3,4,5],absent:[],skills:['gas'],color:0},
@@ -163,28 +186,32 @@ function sampleTechnischeDienst(){
    {id:'w4',name:'Jorrit Smeets',postcode:'3811 AA',city:'Amersfoort',lat:52.156,lng:5.387,geo:'pc4',start:'07:30',end:'15:30',days:[1,2,3,4],absent:[],skills:[],color:3}
   ];
   d.workers.forEach((w,i)=>{w.token=randTok();w.leaveDays=[25,24,25,20][i]});
-  d.absences=[{id:'a_s1',wid:'w2',type:'arts',from:'2026-11-17',to:'2026-11-17',part:'laat',time:'10:00',note:'Huisarts',at:0},
-    {id:'a_s2',wid:'w4',type:'training',from:'2026-11-20',to:'2026-11-20',part:'',time:'',note:'Cursus veiligheidskeuringen',at:0},
-    {id:'a_s3',wid:'w3',type:'vakantie',from:'2026-08-10',to:'2026-08-24',part:'',time:'',note:'Zomervakantie',at:0}];
-  return d;
-}
-/* Verschuift alle datums in voorbeelddata in dezelfde mate, zodat de vroegste klusdatum op naarDatum
-   valt (de rest, inclusief verlof/afwezigheid, schuift exact evenveel mee — de onderlinge afstand in
-   dagen blijft dus hetzelfde). Gebruikt door "Voorbeelddata herstellen" in het echte scherm, zodat de
-   gebruiker meteen een planning ziet die vandaag begint in plaats van een vaste datum uit het verleden.
-   sample() zelf blijft de vaste datums geven (daar vertrouwen test- en sjablooncode op). */
-function schuifVoorbeelddata(d,naarDatum){
-  const anker=d.jobs.reduce((m,j)=>j.date&&(!m||j.date<m)?j.date:m,null);
-  if(!anker)return d;
-  const offset=Math.round((new Date(naarDatum+'T12:00:00')-new Date(anker+'T12:00:00'))/86400000);
-  const schuif=ds=>ds?addDays(ds,offset):ds;
-  d.jobs.forEach(j=>{if(j.date)j.date=schuif(j.date)});
-  (d.absences||[]).forEach(a=>{if(a.from)a.from=schuif(a.from);if(a.to)a.to=schuif(a.to)});
+  d.absences=[{id:'a_s1',wid:'w2',type:'arts',from:addDays(MAANDAG,1),to:addDays(MAANDAG,1),part:'laat',time:'10:00',note:'Huisarts',at:0},
+    {id:'a_s2',wid:'w4',type:'training',from:addDays(MAANDAG,4),to:addDays(MAANDAG,4),part:'',time:'',note:'Cursus veiligheidskeuringen',at:0},
+    {id:'a_s3',wid:'w3',type:'vakantie',from:addDays(MAANDAG,-98),to:addDays(MAANDAG,-84),part:'',time:'',note:'Zomervakantie',at:0}];
   return d;
 }
 /* Vandaag, of (als vandaag in het weekend valt) de eerstvolgende werkdag — een weekenddag als
    startpunt zou in de voorbeelddata klussen tonen op een dag dat geen enkele medewerker werkt. */
 function eerstvolgendeWerkdag(d){while(wday(d)===0||wday(d)===6)d=addDays(d,1);return d}
+/* d (een willekeurige werkdag) + n werkdagen verder (weekenden overgeslagen); n mag negatief zijn. */
+function addWerkdagen(d,n){const dir=n<0?-1:1;let x=d;for(let i=0;i<Math.abs(n);i++){do{x=addDays(x,dir)}while(wday(x)===0||wday(x)===6)}return x}
+/* Aantal werkdagen tussen twee werkdagen (weekenden tellen niet mee); positief als tot na van ligt. */
+function werkdagenTussen(van,tot){let x=van,n=0;if(tot>=van){while(x<tot){x=addDays(x,1);if(wday(x)!==0&&wday(x)!==6)n++}return n}while(x>tot){x=addDays(x,-1);if(wday(x)!==0&&wday(x)!==6)n++}return-n}
+/* Verschuift de voorbeelddata naar naarDatum (gebruikt door "Voorbeelddata herstellen"). De klusdatums
+   (altijd werkdagen, zie vbJobs) schuiven in WERKDAGEN t.o.v. de vroegste klusdatum, niet in kalenderdagen:
+   anders zou een datum die niet dezelfde weekdag is als de oorspronkelijke eerste klusdag (bijv. origineel
+   een maandag, "vandaag" een woensdag) latere klusdagen alsnog in een weekend laten vallen. Verlof/
+   afwezigheid hoeft niet aan werkdagen gebonden te zijn (een vakantie loopt door het weekend door) en
+   schuift daarom gewoon in kalenderdagen mee, met dezelfde afstand tot de vroegste klusdatum als voorheen. */
+function schuifVoorbeelddata(d,naarDatum){
+  const anker=d.jobs.reduce((m,j)=>j.date&&(!m||j.date<m)?j.date:m,null);
+  if(!anker)return d;
+  const kalOffset=Math.round((new Date(naarDatum+'T12:00:00')-new Date(anker+'T12:00:00'))/86400000);
+  d.jobs.forEach(j=>{if(j.date)j.date=addWerkdagen(naarDatum,werkdagenTussen(anker,j.date))});
+  (d.absences||[]).forEach(a=>{if(a.from)a.from=addDays(a.from,kalOffset);if(a.to)a.to=addDays(a.to,kalOffset)});
+  return d;
+}
 /* data: de planning zoals de server die heeft geleverd. Op de server-versie is er geen lokale kopie meer. */
 function load(data){if(data)D=data;else if(!SERVER){try{const raw=typeof localStorage!=='undefined'&&localStorage.getItem(KEY);if(raw){const x=JSON.parse(raw);if(x&&x.version)D=x}}catch(e){}}if(!D)D=sample();/* Bij openen altijd vandaag; binnen hetzelfde tabblad (herladen) blijft de gekozen datum staan */S.date=todayIso();try{const sd=sessionStorage.getItem('wasroute.date');if(sd&&/^\d{4}-\d\d-\d\d$/.test(sd))S.date=sd}catch(e){}if(D.ui&&D.ui.pview)S.pview=D.ui.pview;index();D.workers.forEach(w=>{if(!w.token)w.token=randTok()});
   if(D.settings.maxPreTravel===undefined)D.settings.maxPreTravel=60;if(!D.settings.travelSource)D.settings.travelSource='schatting';

@@ -1,4 +1,4 @@
-/* ---------- medewerker-app: persoonlijke links, publiceren en meldingen (alleen op de eigen site, bijv. Netlify) ---------- */
+/* ---------- medewerker-app: persoonlijke links, publiceren en meldingen (alleen op een gehoste versie met server, bijv. Azure of Netlify) ---------- */
 const SERVER=(()=>{try{return typeof window!=='undefined'&&!window.claude&&/^https?:$/.test(location.protocol)}catch(e){return false}})();
 function randTok(){const a=new Uint8Array(16);try{crypto.getRandomValues(a)}catch(e){for(let i=0;i<16;i++)a[i]=Math.floor(Math.random()*256)}return Array.from(a,b=>b.toString(36).padStart(2,'0')).join('').slice(0,24)}
 const STATUS={};
@@ -29,7 +29,7 @@ function pwDialog(done){
   let pref=true;try{pref=localStorage.getItem('wasroute.pwpref')!=='0'}catch(e){}
   ov.innerHTML=`<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="pwT" style="width:min(460px,100%)"><form id="pwF" autocomplete="on">
     <h3 id="pwT">App-wachtwoord</h3>
-    <p class="note">Vul het wachtwoord in dat in Netlify als APP_PASSWORD is ingesteld. De app controleert het meteen.</p>
+    <p class="note">Vul het wachtwoord in dat als APP_PASSWORD is ingesteld in de omgevingsinstellingen van deze deployment. De app controleert het meteen.</p>
     <input type="text" name="username" value="wasroute" autocomplete="username" hidden>
     <label class="fld"><span>Wachtwoord</span><input type="password" id="pwI" name="password" autocomplete="current-password" required></label>
     <label class="chk" style="margin-top:12px"><input type="checkbox" id="pwK"${pref?' checked':''}> <span>Onthoud op deze computer <span class="muted small">(zet uit op een gedeelde computer)</span></span></label>
@@ -44,7 +44,7 @@ function pwDialog(done){
     const btn=$('#pwOk'),err=$('#pwE');btn.disabled=true;btn.textContent='Controleren\u2026';err.textContent='';
     let pw=raw,ok=await pwCheck(raw);
     if(ok===false&&raw.trim()!==raw&&raw.trim()){const ok2=await pwCheck(raw.trim());if(ok2!==false){pw=raw.trim();ok=ok2}}
-    if(ok===false){btn.disabled=false;btn.textContent='Doorgaan';err.textContent='Dit wachtwoord klopt niet. Let op hoofdletters; het moet precies gelijk zijn aan APP_PASSWORD in Netlify.';const i=$('#pwI');i.select();return}
+    if(ok===false){btn.disabled=false;btn.textContent='Doorgaan';err.textContent='Dit wachtwoord klopt niet. Let op hoofdletters; het moet precies gelijk zijn aan de ingestelde APP_PASSWORD.';const i=$('#pwI');i.select();return}
     const keep=$('#pwK').checked;try{localStorage.setItem('wasroute.pwpref',keep?'1':'0')}catch(x){}
     PWMEM=pw;pwStore(pw,keep);try{PWBC&&PWBC.postMessage({pw,force:true})}catch(x){}
     close(true)};
@@ -72,7 +72,7 @@ function pubChip(date){if(!SERVER||!jobsOn(date).length)return'';const P=D.plans
   if(!P||!P.pubSig)return'<span class="chip warn">Niet gepubliceerd</span>';
   return P.pubSig===pubSig(date)?`<span class="chip ok">Gepubliceerd ${esc(hm(P.pubAt))}</span>`:'<span class="chip warn">Gewijzigd na publicatie</span>'}
 function openPublish(){
-  if(!SERVER){openForm({title:'Medewerker-app',note:'Publiceren naar de medewerker-app werkt in de Netlify-versie van Wasroute. Daar bewaart een serverfunctie de ritten, zodat medewerkers ze op hun telefoon zien. Deze versie in Claude bewaart alles alleen in je eigen browser.',fields:[],values:{},okLabel:'Begrepen',onSave:()=>''});return}
+  if(!SERVER){openForm({title:'Medewerker-app',note:'Publiceren naar de medewerker-app werkt op een gehoste versie van deze app (met server). Daar bewaart een serverfunctie de ritten, zodat medewerkers ze op hun telefoon zien. Deze versie in Claude bewaart alles alleen in je eigen browser.',fields:[],values:{},okLabel:'Begrepen',onSave:()=>''});return}
   openForm({title:'Publiceren naar medewerkers',note:'Medewerkers zien hun afspraken in de app zodra je publiceert. Publiceer opnieuw na wijzigingen; meldingen die al binnen zijn blijven bewaard.',
     fields:[{k:'n',label:'Welke dagen',type:'select',wide:1,options:[['1','Alleen '+fdate(S.date,{weekday:'long',day:'numeric',month:'long'})],['7','7 dagen vanaf '+fdate(S.date,{day:'numeric',month:'short'})],['14','14 dagen vanaf '+fdate(S.date,{day:'numeric',month:'short'})]]}],
     values:{n:'7'},okLabel:'Publiceren',onSave:v=>{doPublish(+v.n);return''}});
@@ -89,7 +89,7 @@ async function doPublish(n){
   catch(e){if(e.code==='pw'){askPw(()=>doPublish(n));return}toast(apiErr(e))}
 }
 function copyWorkerLink(id){const w=WRK[id];if(!w)return;if(!w.token){w.token=randTok();save()}
-  if(!SERVER){toast('De medewerker-app werkt in de Netlify-versie. Kopieer de link daar.');return}
+  if(!SERVER){toast('De medewerker-app werkt op een gehoste versie van deze app. Kopieer de link daar.');return}
   copyText(`${location.origin}/medewerker.html?t=${w.token}`,`Link voor ${w.name} gekopieerd. Stuur hem naar de medewerker en publiceer de planning.`);
   registerLinks()}
 /* Persoonlijke links direct op de server activeren, ook als er nog niets is gepubliceerd */
@@ -162,7 +162,7 @@ function renderMsgs(first){
   m.innerHTML=`<div class="dlg msgdlg" role="dialog" aria-modal="true" aria-labelledby="msT">
     <div class="msgside">${side}</div>
     <div class="msgmain"><div class="row">${head}<span class="sp"></span>${SERVER?`<button class="btn sm" data-act="msgref">Ververs</button>`:''}<button class="iconbtn" data-act="msgclose" aria-label="Sluiten"><svg class="ic" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div>
-      ${!SERVER?'<p class="small" style="margin:0;color:var(--warn)">Voorbeeld: berichten worden pas echt verstuurd in de Netlify-versie.</p>':MSG.err==='pw'?'<p class="small" style="margin:0;color:var(--bad)">Wachtwoord nodig om berichten op te halen. Klik op Ververs.</p>':''}
+      ${!SERVER?'<p class="small" style="margin:0;color:var(--warn)">Voorbeeld: berichten worden pas echt verstuurd op een gehoste versie van deze app.</p>':MSG.err==='pw'?'<p class="small" style="margin:0;color:var(--bad)">Wachtwoord nodig om berichten op te halen. Klik op Ververs.</p>':''}
       <div class="chat" id="msgThread">${thread}</div>
       ${to}
       <div class="row msg-tpl">${tpl}</div>
@@ -179,7 +179,7 @@ async function sendMsg(){
   if(!text){toast('Schrijf eerst een bericht.');return}
   const wids=MV.wid==='all'?[...MV.sel]:[MV.wid];if(!wids.length){toast('Kies minimaal één medewerker.');return}
   const body={action:'send',wids,text,urgent:MV.urgent,date:S.date,ref:MV.ref};
-  if(!SERVER){const now=new Date().toISOString();D.msgs=(D.msgs||[]).concat(wids.map(w=>({id:uid('m'),wid:w,from:'planner',text,urgent:MV.urgent,date:S.date,ref:MV.ref,at:now,readAt:null})));save();MV.draft='';MV.ref='';$('#msgTxt').value='';renderMsgs();toast('Voorbeeld: in de Netlify-versie gaat dit naar de app.');return}
+  if(!SERVER){const now=new Date().toISOString();D.msgs=(D.msgs||[]).concat(wids.map(w=>({id:uid('m'),wid:w,from:'planner',text,urgent:MV.urgent,date:S.date,ref:MV.ref,at:now,readAt:null})));save();MV.draft='';MV.ref='';$('#msgTxt').value='';renderMsgs();toast('Voorbeeld: op een gehoste versie van deze app gaat dit naar de medewerker-app.');return}
   const btn=document.querySelector('[data-act="msgsend"]');if(btn)btn.disabled=true;
   try{const d=await withPw(()=>api('/api/berichten',{method:'POST',body:JSON.stringify(body)}));MSG.list=MSG.list.concat(d.messages||[]);MV.draft='';{const t=$('#msgTxt');if(t)t.value=''}MV.ref='';MV.urgent=false;renderMsgs();
     toast(wids.length>1?`Bericht verstuurd naar ${wids.length} medewerkers.`:`Bericht verstuurd naar ${WRK[wids[0]].name}.`)}
@@ -475,7 +475,7 @@ function sickApply(gs){
   save();render();openSickResult();toast(`${n} afspraak/afspraken ingepland volgens het AI-plan en vastgezet.`);
 }
 
-/* AI-route: binnen Claude via de sample-capability, op een eigen site (bijv. Netlify) via de serverfunctie /api/ai-advies met de API-sleutel uit de omgeving */
+/* AI-route: binnen Claude via de sample-capability, op een gehoste versie (Azure, Netlify, ...) via de serverfunctie /api/ai-advies met de API-sleutel uit de omgevingsinstellingen */
 function aiMode(){if(SAMPLE)return'claude';try{if(!window.claude&&/^https?:$/.test(location.protocol))return'server'}catch(e){}return null}
 const PWKEY='wasroute.aipw';
 let PWMEM='';
@@ -619,7 +619,7 @@ Antwoord met alleen een JSON-object, zonder andere tekst, in het Nederlands, kor
   }catch(err){
     const e=err&&err.name==='AbortError'?{code:'cancelled'}:err instanceof SyntaxError?{code:'invalid_json',text:raw}:(err||{});
     out.textContent=e.code==='invalid_json'?(e.text||''):'';out.hidden=!out.textContent;
-    const msg={not_granted:'Je hebt Claude niet toegestaan voor deze pagina.',sampling_disabled:'Claude is niet beschikbaar voor dit account.',rate_limited:'Even te veel verzoeken of je tegoed is op. Probeer het later opnieuw.',session_expired:'Log opnieuw in bij Claude en probeer het nog eens.',refused:'Claude kon hier geen advies over geven.',invalid_json:'Het advies kwam niet in de verwachte vorm. Klik nog een keer op de knop.',pw:'Vul het app-wachtwoord in en klik opnieuw op de knop.',nofn:'De AI-functie is niet gevonden op deze site. Deploy de site via GitHub, inclusief de map netlify/functions.',srv:e.message?'AI-functie gaf een fout: '+e.message:'De AI-functie gaf geen antwoord. Controleer de API-sleutel in Netlify.'};
+    const msg={not_granted:'Je hebt Claude niet toegestaan voor deze pagina.',sampling_disabled:'Claude is niet beschikbaar voor dit account.',rate_limited:'Even te veel verzoeken of je tegoed is op. Probeer het later opnieuw.',session_expired:'Log opnieuw in bij Claude en probeer het nog eens.',refused:'Claude kon hier geen advies over geven.',invalid_json:'Het advies kwam niet in de verwachte vorm. Klik nog een keer op de knop.',pw:'Vul het app-wachtwoord in en klik opnieuw op de knop.',nofn:'De AI-functie is niet gevonden op deze site. Controleer of de serverfunctie is meegedeployed.',srv:e.message?'AI-functie gaf een fout: '+e.message:'De AI-functie gaf geen antwoord. Controleer de API-sleutel in de omgevingsinstellingen.'};
     if(e.code!=='cancelled')note.textContent=msg[e.code]||'Het advies kon niet worden opgehaald. Probeer het opnieuw.';
     if(['not_granted','sampling_disabled','not_declared','capability_disabled','capability_removed'].includes(e.code))btn.hidden=true;
     btn.disabled=false;stop.hidden=true;AICTL=null;return;

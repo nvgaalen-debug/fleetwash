@@ -11,6 +11,7 @@ const MENU_ITEMS={
   'medewerkers':['Gegevens medewerkers','Werktijden, standplaats, vaardigheden en app-link'],
   'afwezigheid':['Afwezigheid','Verlofkalender, ziekte, training en verlofsaldo'],
   'act:msgs':['Berichten','Berichten naar de app van medewerkers'],
+  'instellingen:branche':['Branche','Branche/profiel: woorden in de app, kolommen bij importeren en redenen in de medewerker-app'],
   'instellingen:planning':['Planning en reistijd','Rekenregels, pauze, werkdag en rijtijden'],
   'instellingen:types':[T.Types||'Reinigingstypes',T.TypesUitleg||'Soorten reiniging, duur en vaardigheden'],
   'instellingen:data':['Gegevens en back-up','Back-up kopiëren of terugzetten'],
@@ -23,7 +24,7 @@ const MENU_ITEMS={
 /* Menu-teksten die van het profiel afhangen: bijgewerkt bij elke profielkeuze */
 function menuProfiel(){MENU_ITEMS['opdrachten'][1]=T.opdrachtenUitleg;MENU_ITEMS['instellingen:types']=[T.Types,T.TypesUitleg];if(typeof MENU_SHORT!=='undefined'&&MENU_SHORT['instellingen:types'])MENU_SHORT['instellingen:types']=T.Types}
 const MENU_SHORT={'opdrachten':'Overzicht','medewerkers':'Gegevens'};
-const menuDefault=()=>({top:['planning','g:opdr','klanten','g:mw','g:beheer'],groups:{opdr:{l:'Opdrachten',items:['opdrachten','importlog','facturatie','act:import']},mw:{l:'Medewerkers',items:['medewerkers','afwezigheid','act:msgs']},beheer:{l:'Beheer',items:['instellingen:planning','instellingen:types','instellingen:data','instellingen:archief','instellingen:api','instellingen:menu','act:logout','act:beheerlock']}},hidden:[]});
+const menuDefault=()=>({top:['planning','g:opdr','klanten','g:mw','g:beheer'],groups:{opdr:{l:'Opdrachten',items:['opdrachten','importlog','facturatie','act:import']},mw:{l:'Medewerkers',items:['medewerkers','afwezigheid','act:msgs']},beheer:{l:'Beheer',items:['instellingen:branche','instellingen:planning','instellingen:types','instellingen:data','instellingen:archief','instellingen:api','instellingen:menu','act:logout','act:beheerlock']}},hidden:[]});
 function menuCfg(){
   let m=D.menu;if(!m||!m.top||!m.groups)m=D.menu=menuDefault();
   const placed=new Set([...m.top.filter(x=>!x.startsWith('g:')),...Object.values(m.groups).flatMap(g=>g.items),...(m.hidden||[])]);
@@ -572,7 +573,7 @@ async function chatSend(text){
     AICTL=new AbortController();$('#chatStop').hidden=false;
     try{const r=await aiParse(C,text);if(r&&r.vraag){reply.busy=false;reply.text=String(r.vraag);C.turns.push({role:'assistant',content:reply.text});renderChat();return}crit=critFromAI(r||{})}
     catch(err){const e=err&&err.name==='AbortError'?{code:'cancelled'}:err instanceof SyntaxError?{code:'invalid_json'}:(err||{});
-      if(e.code==='pw'){reply.busy=false;reply.pw=text;reply.text='Om AI te gebruiken heb ik het app-wachtwoord nodig (APP_PASSWORD uit Netlify). Vul het hieronder in; je verzoek wordt daarna direct opnieuw verstuurd.';C.turns.pop();renderChat();return}
+      if(e.code==='pw'){reply.busy=false;reply.pw=text;reply.text='Om AI te gebruiken heb ik het app-wachtwoord nodig (de ingestelde APP_PASSWORD). Vul het hieronder in; je verzoek wordt daarna direct opnieuw verstuurd.';C.turns.pop();renderChat();return}
       reply.busy=false;reply.text=e.code==='cancelled'?'Gestopt.':{not_granted:'Je hebt Claude niet toegestaan voor deze pagina.',rate_limited:'Even te veel verzoeken of je tegoed is op. Probeer het later opnieuw.',invalid_json:'Ik begreep het verzoek niet goed. Probeer het anders te formuleren.',pw:'Vul eerst het app-wachtwoord in (bijv. via Publiceer) en probeer opnieuw.',nofn:'De AI-functie is niet gevonden op deze site.'}[e.code]||(e.message?'Fout: '+e.message:'Het verzoek kon niet worden verwerkt.');renderChat();return}
     finally{AICTL=null;const s=$('#chatStop');if(s)s.hidden=true}
   }
@@ -667,7 +668,7 @@ function viewCustomers(){
   return`<section class="panel sec"><div class="toolbar"><h2>Klanten</h2>${cnt[0]}<span class="sp"></span><button class="btn primary" data-act="newcus">${I.plus} Nieuwe klant</button></div>
   ${cusFilterBar()}
   <div class="tbl-wrap"><table><thead><tr><th>Klant</th><th>Contactpersoon</th><th>E-mail</th><th>Factureren aan</th><th>Debiteurnr.</th><th>Locaties</th><th>Opdrachten</th><th></th></tr></thead><tbody id="cusTbody">${cr||`<tr><td colspan="8" class="empty">${D.customers.length?'Geen klanten gevonden':'Nog geen klanten'}</td></tr>`}</tbody></table></div></section>
-  <section class="panel sec"><div class="toolbar"><h2>Locaties</h2>${cnt[1]}<span class="sp"></span>${(()=>{const n=D.locations.filter(needsPdok).length;return n?`<button class="btn" data-act="pdok"${SERVER?'':' disabled title="Werkt in de Netlify-versie"'}>${I.route} Posities verbeteren via PDOK (${n})</button>`:''})()}<button class="btn primary" data-act="newloc">${I.plus} Nieuwe locatie</button></div>
+  <section class="panel sec"><div class="toolbar"><h2>Locaties</h2>${cnt[1]}<span class="sp"></span>${(()=>{const n=D.locations.filter(needsPdok).length;return n?`<button class="btn" data-act="pdok"${SERVER?'':' disabled title="Werkt op een gehoste versie van deze app"'}>${I.route} Posities verbeteren via PDOK (${n})</button>`:''})()}<button class="btn primary" data-act="newloc">${I.plus} Nieuwe locatie</button></div>
   <div class="tbl-wrap"><table><thead><tr><th>Klant · locatie</th><th>Adres</th><th>Postcode</th><th>Plaats</th><th>Positie</th><th>Opdrachten</th><th></th></tr></thead><tbody id="locTbody">${lr||`<tr><td colspan="7" class="empty">${D.locations.length?'Geen locaties gevonden':'Nog geen locaties'}</td></tr>`}</tbody></table></div>
   <p class="hint">Zonder coördinaten schat de app de positie uit de postcode. Vul voor de beste reistijden de exacte breedte- en lengtegraad in (bijv. uit Google Maps: rechtsklik op de plek).</p></section>`;
 }
@@ -765,12 +766,13 @@ function viewSettings(){
   const num=(k,l,h,step=1)=>`<label class="fld"><span>${l}</span><input type="number" step="${step}" id="set_${k}" data-set="${k}" value="${esc(s[k])}"><small class="muted">${h}</small></label>`;
   const tr=D.types.map(t=>`<tr><td><b>${esc(t.name)}</b></td><td class="mono">${t.dur} min</td><td>${t.skill?`<span class="chip">${esc(t.skill)}</span>`:'<span class="muted">iedereen</span>'}</td><td class="act"><button class="btn ghost" data-act="edittype" data-id="${t.id}" aria-label="Bewerken">${I.edit}</button></td></tr>`).join('');
   const orsPts=orsPointsFor(null),orsMiss=orsMissing(orsPts),orsTot=orsPts.length*(orsPts.length-1);
-  const pages={planning:`<section class="panel sec"><h2>Reistijd en werkdag</h2>
-  <div class="subhd">Branche</div>
+  const pages={branche:`<section class="panel sec"><h2>Branche</h2>
   <div class="settings"><label class="fld"><span>Branche (profiel)</span><select id="set_profiel" data-set="profiel">${Object.values(PROFIELEN).map(p=>`<option value="${esc(p.id)}"${(PRF&&PRF.id)===p.id?' selected':''}>${esc(p.label)}</option>`).join('')}</select><small class="muted">Woorden in de app, kolommen bij importeren, redenen in de medewerker-app en de grens voor vaste tijdsloten (nu ${prfRegel('slotMaxMin',60)} min). Publiceer opnieuw om de medewerker-app mee te laten gaan.</small></label></div>
+  <div class="row"><button class="btn primary" data-act="saveset">Opslaan en opnieuw plannen</button></div></section>`,
+  planning:`<section class="panel sec"><h2>Reistijd en werkdag</h2>
   <div class="subhd">Reistijd</div>
   <div class="settings"><label class="fld"><span>Bron voor reistijden</span><select id="set_travelSource" data-set="travelSource"><option value="schatting"${!useORS()?' selected':''}>Schatting (hemelsbreed × wegfactor)</option><option value="ors"${useORS()?' selected':''}>OpenRouteService (echte wegen)</option></select><small class="muted">Bij OpenRouteService gebruikt de app echte rijtijden over de weg. Waar die nog niet zijn opgehaald, wordt geschat.</small></label>
-  <div class="fld"><span>OpenRouteService</span><div class="small">${SERVER?`${orsTot?`${orsTot-orsMiss} van ${orsTot} rijtijden opgehaald`:'Nog geen locaties'}${D.orsAt?` · bijgewerkt ${esc(new Date(D.orsAt).toLocaleString('nl-NL',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}`:''}`:'Werkt in de Netlify-versie, met ORS_API_KEY in Netlify.'}</div><div class="row" style="margin-top:6px"><button class="btn sm" data-act="orsfetch"${SERVER?'':' disabled'}>${I.route} Rijtijden ophalen</button>${D.ors&&Object.keys(D.ors).length?'<button class="btn sm ghost" data-act="orsclear">Opgehaalde rijtijden wissen</button>':''}</div><small class="muted">Haalt rijtijden op tussen alle standplaatsen en locaties met opdrachten vanaf vandaag. Nieuwe locaties? Klik opnieuw; alleen wat ontbreekt wordt opgehaald.</small></div></div>
+  <div class="fld"><span>OpenRouteService</span><div class="small">${SERVER?`${orsTot?`${orsTot-orsMiss} van ${orsTot} rijtijden opgehaald`:'Nog geen locaties'}${D.orsAt?` · bijgewerkt ${esc(new Date(D.orsAt).toLocaleString('nl-NL',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}`:''}`:'Werkt op een gehoste versie van deze app, met ORS_API_KEY in de omgevingsinstellingen.'}</div><div class="row" style="margin-top:6px"><button class="btn sm" data-act="orsfetch"${SERVER?'':' disabled'}>${I.route} Rijtijden ophalen</button>${D.ors&&Object.keys(D.ors).length?'<button class="btn sm ghost" data-act="orsclear">Opgehaalde rijtijden wissen</button>':''}</div><small class="muted">Haalt rijtijden op tussen alle standplaatsen en locaties met opdrachten vanaf vandaag. Nieuwe locaties? Klik opnieuw; alleen wat ontbreekt wordt opgehaald.</small></div></div>
   <div class="settings">${num('urbanSpeed','Snelheid in de bebouwde kom (km/u)','Geldt voor de eerste kilometers van elke rit')}${num('urbanKm','Kilometers stadsverkeer per rit','Daarna rekent de app met de snelheid buiten de kom',1)}${num('roadSpeed','Snelheid buiten de kom (km/u)','Gemiddelde inclusief snelweg')}${num('roadFactor','Wegfactor','Hemelsbrede afstand × factor = rijafstand',.05)}${num('parkMin','Parkeren en opstarten (min)','Per aankomst op een klantlocatie')}${num('minTravel','Minimale rijtijd tussen locaties (min)','Voorkomt 0 min bij geschatte posities')}${num('kmWeight','Weging kilometers','Minuten "kosten" per km naast reistijd',.05)}${num('maxPreTravel','Maximale aanrijtijd vóór de begintijd (min)','Rijtijd naar de eerste klant die buiten werktijd valt. Is de rit langer, dan begint de eerste klus later.')}</div>
   <div class="subhd">Pauze</div>
   <div class="settings">${num('pauseMin','Pauze (min)','0 = geen pauze inplannen')}<label class="fld"><span>Pauze vanaf</span><input type="time" id="set_pauseAt" data-set="pauseAt" value="${esc(s.pauseAt)}"><small class="muted">De pauze begint niet eerder dan dit tijdstip, tussen twee bezoeken</small></label><label class="fld"><span>Pauze uiterlijk</span><input type="time" id="set_pauseTot" data-set="pauseTot" value="${esc(s.pauseTot||'')}"><small class="muted">De pauze begint uiterlijk op dit tijdstip, ook als een vaste afspraak dan later wordt. Leeg = geen grens</small></label></div>
@@ -801,7 +803,7 @@ function viewApi(){
   const ms=bcMonths();if(!BCST.month||!ms.includes(BCST.month)){BCST.month=todayIso().slice(0,7);setTimeout(()=>bcLoad(BCST.month).then(()=>render()),0)}
   const t=(D.apiTest||{}).bc,rows=(()=>{try{return bcRows().filter(r=>r.d.send).length}catch(e){return 0}})();
   const when=x=>new Date(x).toLocaleString('nl-NL',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-  const bcChip=!SERVER?'<span class="chip">Alleen in de Netlify-versie</span>':!t?'<span class="chip">Nog niet getest</span>':t.ok?`<span class="chip ok">${I.check} Werkt</span>`:'<span class="chip bad">Fout</span>';
+  const bcChip=!SERVER?'<span class="chip">Alleen op een gehoste versie</span>':!t?'<span class="chip">Nog niet getest</span>':t.ok?`<span class="chip ok">${I.check} Werkt</span>`:'<span class="chip bad">Fout</span>';
   const bcInfo=!SERVER||!t?'':t.ok?`Getest ${esc(when(t.at))} \u00b7 omgeving <b>${esc(t.env||'')}</b>${t.company?' \u00b7 bedrijf <b>'+esc(t.company)+'</b>':''}`:`<span style="color:var(--bad)">${esc(t.error||'')}</span> <span class="muted">(${esc(when(t.at))})</span>`;
   const nPdok=D.locations.filter(needsPdok).length,orsPts=orsPointsFor(null),orsMiss=orsMissing(orsPts),orsTot=orsPts.length*(orsPts.length-1);
   const box=(k,title,sub,chip,body)=>`<details class="panel sec apibox" data-apibox="${k}"${API_OPEN()[k]?' open':''}><summary><span class="apit"><b>${title}</b><span class="small muted">${sub}</span></span><span class="sp"></span>${chip}</summary><div class="apibody">${body}</div></details>`;
@@ -818,11 +820,11 @@ function viewApi(){
     <div class="row">${SERVER&&useORS()&&orsMiss?`<button class="btn sm primary" data-act="orsfetch">Ontbrekende rijtijden ophalen (${orsMiss})</button>`:''}<button class="btn sm" data-act="navto" data-to="instellingen:planning">Instellen bij Planning en reistijd</button></div>`)
   +box('pdok','PDOK','Postcodes en exacte posities van adressen',nPdok?`<span class="chip warn">${nPdok} geschat</span>`:'<span class="chip ok">Alles exact</span>',`
     <p class="small" style="margin:0 0 10px">Gratis, zonder sleutel. Nieuwe locaties en adressen zonder postcode bij een import worden automatisch opgezocht.${nPdok?` ${nPdok} locatie(s) hebben nog een geschatte positie.`:''}</p>
-    ${nPdok?`<div class="row"><button class="btn sm primary" data-act="pdok"${SERVER?'':' disabled title="Werkt in de Netlify-versie"'}>Posities verbeteren via PDOK (${nPdok})</button></div>`:''}`)
-  +box('ai','AI-advies (Claude)','Slim voorstel en vragen over de planning',SERVER?'<span class="chip">Via Netlify</span>':'<span class="chip ok">Actief in Claude</span>',`
-    <p class="small" style="margin:0">${SERVER?'Werkt via de Netlify-functie ai-advies met je eigen API-sleutel. Bij een fout vraagt de app om het app-wachtwoord.':'In Claude werkt het AI-advies direct, zonder sleutel.'}</p>`)
-  +box('app','Medewerker-app','Ritten publiceren, meldingen en berichten',SERVER?'<span class="chip ok">Actief</span>':'<span class="chip">Alleen in de Netlify-versie</span>',`
-    <p class="small" style="margin:0 0 10px">Ritten, gereedmeldingen en berichten worden bewaard in Netlify Blobs. Elke medewerker heeft een persoonlijke link.</p>
+    ${nPdok?`<div class="row"><button class="btn sm primary" data-act="pdok"${SERVER?'':' disabled title="Werkt op een gehoste versie van deze app"'}>Posities verbeteren via PDOK (${nPdok})</button></div>`:''}`)
+  +box('ai','AI-advies (Claude)','Slim voorstel en vragen over de planning',SERVER?'<span class="chip">Via server</span>':'<span class="chip ok">Actief in Claude</span>',`
+    <p class="small" style="margin:0">${SERVER?'Werkt via de serverfunctie ai-advies van deze deployment, met je eigen API-sleutel. Bij een fout vraagt de app om het app-wachtwoord.':'In Claude werkt het AI-advies direct, zonder sleutel.'}</p>`)
+  +box('app','Medewerker-app','Ritten publiceren, meldingen en berichten',SERVER?'<span class="chip ok">Actief</span>':'<span class="chip">Alleen op een gehoste versie</span>',`
+    <p class="small" style="margin:0 0 10px">Ritten, gereedmeldingen en berichten worden bewaard in de serveropslag (Blob Storage). Elke medewerker heeft een persoonlijke link.</p>
     <div class="row"><button class="btn sm" data-act="navto" data-to="medewerkers">Links van medewerkers</button></div>`);
 }
 function editType(id){

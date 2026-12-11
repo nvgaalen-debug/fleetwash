@@ -28,6 +28,7 @@ function startMet(data,version){
   load(data);migrateBillTo();index();
   render();
   orsDagelijks();
+  backupDagelijks();
 }
 
 // Eén keer per dag (bij het openen van de app) de ontbrekende rijtijden ophalen bij OpenRouteService.
@@ -38,6 +39,17 @@ async function orsDagelijks(){
   if(D.orsDag===vandaag)return;
   await fetchORS(null,{quiet:true});
   D.orsDag=vandaag;save();   // ook bij een fout: dan pas morgen opnieuw, geen herhaling binnen de dag
+}
+
+// Eén keer per dag (bij het openen van de app) automatisch een back-up maken van de huidige planning
+// (zie api/src/functions/backup.mjs). Best-effort en niet-blokkerend: mislukt het, dan proberen we het
+// gewoon de volgende keer dat de app opengaat opnieuw (D.backupDag wordt dan niet bijgewerkt).
+async function backupDagelijks(){
+  if(!SERVER||!SYNC_READY)return;
+  const vandaag=todayIso();
+  if(D.backupDag===vandaag)return;
+  try{await withPw(()=>api('/api/backup',{method:'POST'}))}catch(e){return}
+  D.backupDag=vandaag;save();
 }
 
 // Serverversie overnemen tijdens gebruik: datum en weergave blijven zoals ze waren

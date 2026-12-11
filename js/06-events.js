@@ -132,6 +132,20 @@ function onClick(e){
        Daarom hier geen opschonenServer(): dat zou ook berichten/foto's/gepubliceerde ritten van echte
        medewerkers wissen, en dat hoort niet bij het opruimen van alleen de voorbeelddata. */
     case'removesample':if(el.dataset.armed){if(isSample()){removeSample();S.date=D.jobs[0]?D.jobs[0].date:todayIso();save();render();toast('Voorbeelddata verwijderd.')}else{delete el.dataset.armed;el.textContent='Voorbeelddata verwijderen';toast('Geen voorbeelddata gevonden; er is niets verwijderd.')}}else{el.dataset.armed='1';el.textContent='Klik nogmaals om te verwijderen';setTimeout(()=>{if(el.isConnected){delete el.dataset.armed;el.textContent='Voorbeelddata verwijderen'}},4000)}break;
+    /* Automatische back-up terugzetten (uit de lijst in Gegevens en back-up, zie js/04-weergave-beheer.js).
+       Zelfde opruiming als bij 'restore' hierboven (D vervangen, datum meeschuiven, medewerker-app-data wissen). */
+    case'backuprestore':{
+      const dag=el.dataset.dag;
+      if(el.dataset.armed){
+        (async()=>{
+          try{const r=await withPw(()=>api('/api/backup?datum='+encodeURIComponent(dag)));
+            if(!r||!r.data)throw 0;
+            D=r.data;S.date=D.jobs[0]?D.jobs[0].date:todayIso();save();opschonenServer();render();toast('Back-up van '+dag+' teruggezet.')}
+          catch(e){toast('Terugzetten van deze back-up is mislukt.')}
+        })();
+      }else{el.dataset.armed='1';el.textContent='Klik nogmaals: alles wordt vervangen';setTimeout(()=>{if(el.isConnected){delete el.dataset.armed;el.textContent='Terugzetten'}},4000)}
+      break;
+    }
     case'dlgx':if(AICTL)AICTL.abort();if(PROP&&PROP.fromSick&&SICK){PROP=null;openSickResult();break}closeForm();break;
     case'dlgdel':if(el.dataset.armed){const f=FORM.onDelete;closeForm();f()}else{el.dataset.armed='1';el.textContent='Klik nogmaals om te verwijderen';if(FORM.delNote)showErr(FORM.delNote)}break;
   }

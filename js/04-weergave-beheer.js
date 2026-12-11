@@ -101,6 +101,23 @@ function showFatal(where,err){
     <pre class="small" style="white-space:pre-wrap;background:var(--sunk);padding:10px;border-radius:8px;margin:0">${esc(where+': '+msg+'\n'+st)}</pre>
     <div class="row"><button class="btn primary" data-act="rawbackup">Back-up kopiëren</button><button class="btn" data-act="navto" data-to="planning">Naar Planning</button><button class="btn" data-act="navto" data-to="instellingen:data">Gegevens en back-up</button></div></section>`;
 }
+/* ---------- automatische dagelijkse back-ups (zie api/src/functions/backup.mjs) ---------- */
+let BKST={items:null,loading:false,err:''};
+async function loadBackups(){
+  if(BKST.loading||BKST.items)return;
+  BKST.loading=true;
+  try{const r=await withPw(()=>api('/api/backup'));BKST.items=(r&&r.items)||[];BKST.err=''}
+  catch(e){BKST.err='Kon de lijst met back-ups niet ophalen.'}
+  BKST.loading=false;if(S.setPage==='data')render();
+}
+function backupsHtml(){
+  if(!BKST.items&&!BKST.loading&&!BKST.err)loadBackups();
+  if(BKST.err)return`<section class="panel sec"><h2>Eerdere back-ups</h2><p class="note" style="color:var(--bad)">${esc(BKST.err)}</p></section>`;
+  if(!BKST.items)return`<section class="panel sec"><h2>Eerdere back-ups</h2><p class="small muted">Laden…</p></section>`;
+  if(!BKST.items.length)return`<section class="panel sec"><h2>Eerdere back-ups</h2><p class="small muted">Nog geen automatische back-ups.</p></section>`;
+  return`<section class="panel sec"><h2>Eerdere back-ups</h2><p class="small muted">De laatste 30 dagen blijven bewaard.</p>
+  <div class="tbl-wrap"><table><tbody>${BKST.items.map(d=>`<tr><td>${esc(d)}</td><td style="text-align:right"><button class="btn danger" data-act="backuprestore" data-dag="${esc(d)}">${I.imp} Terugzetten</button></td></tr>`).join('')}</tbody></table></div></section>`;
+}
 function render(){
   if(SERVER&&!SYNC_READY)return;   // zolang de server-planning niet geladen is, geen (voorbeeld)gegevens tonen
   try{renderInner()}catch(err){
@@ -789,10 +806,10 @@ function viewSettings(){
   types:`<section class="panel sec"><div class="toolbar"><h2>${T.Types}</h2><span class="sp"></span><button class="btn" data-act="edittype">${I.plus} Nieuw type</button></div>
   <div class="tbl-wrap"><table><thead><tr><th>Type</th><th>Standaardduur</th><th>Vereiste vaardigheid</th><th></th></tr></thead><tbody>${tr}</tbody></table></div></section>`,
   data:`<section class="panel sec"><h2>Gegevens</h2>
-  <p class="help">Gegevens worden in deze browser bewaard. Kopieer een back-up om ze elders te gebruiken of terug te zetten.</p>
+  <p class="help">${SERVER?'Gegevens staan op de server; er wordt elke dag bij het eerste keer openen automatisch een back-up gemaakt (de laatste 30 dagen blijven bewaard). Kopieer een back-up om ze elders te gebruiken of terug te zetten.':'Gegevens worden in deze browser bewaard. Kopieer een back-up om ze elders te gebruiken of terug te zetten.'}</p>
   <p class="small muted">Versie van deze app: ${BUILD}</p>
   <div class="row"><button class="btn" data-act="export">${I.copy} Back-up kopiëren</button><button class="btn" data-act="restore">${I.imp} Back-up terugzetten</button><button class="btn danger" data-act="reset">Voorbeelddata herstellen</button><button class="btn danger" data-act="removesample">Voorbeelddata verwijderen</button></div>
-</section>`};
+</section>${SERVER?backupsHtml():''}`};
   if(S.setPage==='menu')return viewMenu();
   if(S.setPage==='api')return viewApi();
   return pages[S.setPage]||pages.planning;

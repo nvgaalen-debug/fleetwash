@@ -40,6 +40,17 @@ function T_sample(profielId) {
   return [...new Set(D.jobs.map(j => j.date))].sort();
 }
 
+/* Voorbeelddata zoals het echte scherm ze neerzet via 'Voorbeelddata herstellen' (js/06-events.js):
+   sample(profielId), daarna verschoven zodat de vroegste klusdatum op vandaag (of de eerstvolgende
+   werkdag als vandaag in het weekend valt) uitkomt. "vandaag" is hier injecteerbaar (vaste testdatum),
+   zodat de test niet elke dag een andere uitkomst geeft. */
+function T_sampleVandaag(profielId, vandaag) {
+  LEGS.clear();
+  D = schuifVoorbeelddata(sample(profielId), eerstvolgendeWerkdag(vandaag));
+  index();
+  return [...new Set(D.jobs.map(j => j.date))].sort();
+}
+
 function T_plan(date) { autoPlan(date); return T_routes(date) }
 function T_routes(date) { const P = D.plans[date] || { routes: {} }, o = {}; D.workers.forEach(w => o[w.id] = (P.routes[w.id] || []).slice()); return o }
 function T_workerOf(date, id) { const R = T_routes(date); return Object.keys(R).find(w => R[w].includes(id)) || null }

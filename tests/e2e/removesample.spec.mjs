@@ -4,7 +4,7 @@
 // herstellen" vervangt dit niet alles: eigen medewerkers, instellingen en al gepubliceerde
 // ritten/berichten van de medewerker-app blijven staan.
 import { test, expect } from "@playwright/test";
-import { resetServer, openApp } from "./support.mjs";
+import { resetServer, openApp, seedState } from "./support.mjs";
 
 test("Voorbeelddata verwijderen haalt de voorbeeldklanten, -locaties en -opdrachten weg", async ({ page, request }) => {
   await resetServer(request); // server leeg -> app vult zelf de voorbeelddata (profiel wassen)
@@ -67,5 +67,28 @@ test("Voorbeelddata verwijderen zonder voorbeelddata: duidelijke melding, niets 
   await knop.click(); // wapenen
   await knop.click(); // "verwijderen" op een lege set
   await expect(page.locator("#toast")).toContainText("Geen voorbeelddata gevonden");
+  expect(await page.evaluate(() => D.customers.length)).toBe(0);
+});
+
+// Gemeld: op deze Servicedienst-deployment (profiel technische-dienst) gaf "Voorbeelddata verwijderen"
+// na "Voorbeelddata herstellen" toch "Geen voorbeelddata gevonden", terwijl de voorbeelddata er duidelijk
+// was. Oorzaak: isSample() herkende alleen de voorbeelddata van het wasprofiel (een vaste klantnaam
+// "Autobedrijf Van Dijk"), niet die van andere profielen. Fix: isSample() kijkt nu naar de gegenereerde
+// id's, hetzelfde kenmerk dat removeSample() al gebruikte, en werkt dus voor elk profiel.
+test("Voorbeelddata verwijderen werkt ook na 'Voorbeelddata herstellen' bij het profiel technische dienst", async ({ page, request }) => {
+  await resetServer(request, seedState("technische-dienst", "2026-01-05"));
+  await openApp(page, "2026-01-05");
+
+  await page.locator(`[data-act=navto][data-to="instellingen:data"]`).evaluate(b => b.click());
+  const herstel = page.locator(`[data-act="reset"]`);
+  await herstel.click();
+  await herstel.click();
+  await expect(page.locator("#toast")).toContainText("Voorbeelddata hersteld");
+  await expect.poll(() => page.evaluate(() => isSample())).toBe(true);
+
+  const verwijder = page.locator(`[data-act="removesample"]`);
+  await verwijder.click();
+  await verwijder.click();
+  await expect(page.locator("#toast")).toContainText("Voorbeelddata verwijderd");
   expect(await page.evaluate(() => D.customers.length)).toBe(0);
 });

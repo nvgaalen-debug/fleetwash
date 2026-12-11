@@ -125,22 +125,13 @@ function onClick(e){
     case'edittype':editType(el.dataset.id||null);break;
     case'saveset':{document.querySelectorAll('[data-set]').forEach(i=>{const k=i.dataset.set;D.settings[k]=i.type==='checkbox'?i.checked:i.type==='number'?(+i.value||0):i.value});if(typeof profielKies==='function')profielKies(D.settings.profiel||'wassen');replan(Object.keys(D.plans));toast('Instellingen opgeslagen, planningen opnieuw berekend.');break}
     case'export':copyText(JSON.stringify(D),'Back-up gekopieerd naar het klembord.');break;
-    case'restore':openForm({title:'Back-up terugzetten',okLabel:'Terugzetten',note:'Plak een eerder gekopieerde back-up. Dit vervangt alle huidige gegevens.',fields:[{k:'csv',label:'Back-up (JSON)',type:'textarea'}],values:{},onSave:v=>{try{const x=JSON.parse(v.csv);if(!x.version||!x.jobs)throw 0;D=x;save();render();toast('Back-up teruggezet.')}catch(e){return'Dit is geen geldige back-up.'}}});break;
-    case'reset':if(el.dataset.armed){const prof=D.settings&&D.settings.profiel;D=sample(prof);S.date=D.jobs[0]?D.jobs[0].date:todayIso();save();render();toast('Voorbeelddata hersteld.')}else{el.dataset.armed='1';el.textContent='Klik nogmaals: alles wordt vervangen';setTimeout(()=>{if(el.isConnected){delete el.dataset.armed;el.textContent='Voorbeelddata herstellen'}},4000)}break;
+    case'restore':openForm({title:'Back-up terugzetten',okLabel:'Terugzetten',note:'Plak een eerder gekopieerde back-up. Dit vervangt alle huidige gegevens, inclusief berichten, foto\'s en gepubliceerde ritten van de medewerker-app.',fields:[{k:'csv',label:'Back-up (JSON)',type:'textarea'}],values:{},onSave:v=>{try{const x=JSON.parse(v.csv);if(!x.version||!x.jobs)throw 0;D=x;S.date=D.jobs[0]?D.jobs[0].date:todayIso();save();opschonenServer();render();toast('Back-up teruggezet.')}catch(e){return'Dit is geen geldige back-up.'}}});break;
+    case'reset':if(el.dataset.armed){const prof=D.settings&&D.settings.profiel;D=schuifVoorbeelddata(sample(prof),eerstvolgendeWerkdag(todayIso()));S.date=D.jobs[0]?D.jobs[0].date:todayIso();save();opschonenServer();render();toast('Voorbeelddata hersteld.')}else{el.dataset.armed='1';el.textContent='Klik nogmaals: alles wordt vervangen';setTimeout(()=>{if(el.isConnected){delete el.dataset.armed;el.textContent='Voorbeelddata herstellen'}},4000)}break;
     /* Alleen de meegeleverde voorbeeldklanten/-locaties/-opdrachten weghalen (herkenbaar aan hun gegenereerde
        id's, zie isSample()/removeSample()); eigen klanten, medewerkers en instellingen blijven ongemoeid.
        Daarom hier geen opschonenServer(): dat zou ook berichten/foto's/gepubliceerde ritten van echte
        medewerkers wissen, en dat hoort niet bij het opruimen van alleen de voorbeelddata. */
     case'removesample':if(el.dataset.armed){if(isSample()){removeSample();S.date=D.jobs[0]?D.jobs[0].date:todayIso();save();render();toast('Voorbeelddata verwijderd.')}else{delete el.dataset.armed;el.textContent='Voorbeelddata verwijderen';toast('Geen voorbeelddata gevonden; er is niets verwijderd.')}}else{el.dataset.armed='1';el.textContent='Klik nogmaals om te verwijderen';setTimeout(()=>{if(el.isConnected){delete el.dataset.armed;el.textContent='Voorbeelddata verwijderen'}},4000)}break;
-    case'backupretry':BKST.items=null;BKST.err='';loadBackups();break;
-    case'backuprestore':{const datum=el.dataset.datum;
-      if(el.dataset.armed){
-        withPw(()=>api('/api/backup?datum='+encodeURIComponent(datum))).then(r=>{
-          if(!r||!r.data){toast('Kon deze back-up niet lezen.');return}
-          D=r.data;save();render();toast(`Back-up van ${datum} teruggezet.`);
-        }).catch(e=>toast(apiErr(e)));
-      }else{el.dataset.armed='1';el.textContent='Klik nogmaals om terug te zetten';setTimeout(()=>{if(el.isConnected){delete el.dataset.armed;el.textContent='Terugzetten'}},4000)}
-      break}
     case'dlgx':if(AICTL)AICTL.abort();if(PROP&&PROP.fromSick&&SICK){PROP=null;openSickResult();break}closeForm();break;
     case'dlgdel':if(el.dataset.armed){const f=FORM.onDelete;closeForm();f()}else{el.dataset.armed='1';el.textContent='Klik nogmaals om te verwijderen';if(FORM.delNote)showErr(FORM.delNote)}break;
   }

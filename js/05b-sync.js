@@ -10,9 +10,12 @@ let SYNC_READY=false;          // true zodra de serverplanning is geladen
 let PUSH_P=null, PUSH_DIRTY=false;
 
 // Wachtscherm of foutmelding in plaats van de planning
+// Kop komt uit document.title (al bij het laden van de pagina gezet op het profiel van deze deployment,
+// zie index.html), niet uit PRF.titel: PRF staat tijdens dit wachtscherm nog op het generieke 'wassen'
+// (profielKies('wassen',true) in js/01-kern.js), dus dat zou hier alsnog heel even "Wasroute Planner" tonen.
 function setLaden(html){
   const v=$('#view');if(!v)return;
-  v.innerHTML=`<section class="panel sec" style="margin-top:24px"><h2>${(PRF&&PRF.titel)||'Wasroute Planner'}</h2>${html}</section>`;
+  v.innerHTML=`<section class="panel sec" style="margin-top:24px"><h2>${esc(document.title)||'Planner'}</h2>${html}</section>`;
 }
 function startFout(msg){
   SYNC_READY=false;
@@ -25,20 +28,6 @@ function startMet(data,version){
   load(data);migrateBillTo();index();
   render();
   orsDagelijks();
-  backupDagelijks();
-}
-
-// Eén keer per dag (bij het openen van de app, door wie dan ook) een automatische back-up maken
-// van de planning zoals die op dat moment is. D.backupDag staat op de server (net als D.orsDag),
-// dus ook als meerdere planners dezelfde dag inloggen, gebeurt dit maar één keer. Mislukt dit
-// (bijv. geen verbinding), dan wordt het de volgende keer dat de app opent gewoon opnieuw geprobeerd;
-// dit mag de app zelf nooit blokkeren of een foutmelding tonen.
-async function backupDagelijks(){
-  if(!SERVER||!SYNC_READY)return;
-  const vandaag=todayIso();
-  if(D.backupDag===vandaag)return;
-  try{await api('/api/backup',{method:'POST'})}catch(e){return}
-  D.backupDag=vandaag;save();
 }
 
 // Eén keer per dag (bij het openen van de app) de ontbrekende rijtijden ophalen bij OpenRouteService.
@@ -98,6 +87,17 @@ async function runPush(){
     const ok=await stuurNu();
     if(!ok)break;
   }
+}
+
+// Berichten/foto's/meldingen/gepubliceerde ritten van de medewerker-app wissen op de server. Die staan
+// los van D (de planning zelf), dus "Back-up terugzetten" en "Voorbeelddata herstellen" (zie
+// js/06-events.js) moeten dit apart aanroepen — anders blijft oude medewerker-app-data van vóór de
+// back-up gewoon staan, ook al belooft de tekst in de app "dit vervangt alle huidige gegevens".
+// Best-effort: de planning zelf is al opgeslagen tegen de tijd dat dit draait; lukt dit niet, dan blijft
+// er wat oude data hangen maar is er geen dataverlies — vandaar alleen een melding bij een fout.
+function opschonenServer(){
+  if(!SERVER)return;
+  withPw(()=>api('/api/opschonen',{method:'POST'})).catch(e=>toast('Opschonen van oude berichten/foto\'s op de server is niet gelukt: '+apiErr(e),9000));
 }
 
 async function stuurNu(){

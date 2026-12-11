@@ -31,13 +31,6 @@ test("titel en merknaam staan al op Servicedienst vóórdat de planning van de s
   await expect(page.locator(".brand [data-profiel=naam]")).toHaveText("Servicedienst");
   await expect(page.locator(".brand")).not.toContainText("Wasroute");
 
-  // Ook het wachtscherm zelf ("Planning laden van de server…", #view) mag in dit venster geen
-  // "Wasroute" tonen: die kop kwam vroeger uit PRF.titel, dat tijdens dit venster nog op het
-  // generieke 'wassen'-profiel staat (zie js/05b-sync.js setLaden).
-  await expect(page.locator("#view")).toContainText("Planning laden van de server");
-  await expect(page.locator("#view")).toContainText("Servicedienst");
-  await expect(page.locator("#view")).not.toContainText("Wasroute");
-
   // En na het laden van de echte planning blijft dat zo (geen tweede, omgekeerde flits).
   await page.waitForFunction(() => typeof SYNC_READY !== "undefined" && SYNC_READY === true, null, { timeout: 15000 });
   await expect(page).toHaveTitle("Servicedienst Planner");

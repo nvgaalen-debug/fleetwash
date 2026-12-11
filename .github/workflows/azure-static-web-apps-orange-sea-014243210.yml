@@ -14,10 +14,7 @@ jobs:
   # Faalt een test, dan wordt er niet gedeployd. Rapport en schermopnamen staan bij de run onder 'Artifacts'.
   rooktest_job:
     if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.action != 'closed')
-    # Vastgezet op ubuntu-24.04 (in plaats van ubuntu-latest): GitHub liet ubuntu-latest tussentijds naar
-    # 26.04 wijzen, en Playwright 1.55.0 kan daar geen browser-afhankelijkheden installeren
-    # ("Playwright does not support chromium on ubuntu26.04-x64").
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     name: Rooktest
     defaults:
       run:

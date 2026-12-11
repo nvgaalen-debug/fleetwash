@@ -3,11 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<!-- Statisch al op het profiel van deze deployment (zie js/00-profiel.js profielKies('wassen',true) hieronder:
-     dat zet alleen PRF/T voor interne logica, zonder dit al-juiste merk in de DOM te overschrijven). -->
-<title>Mijn Servicedienst</title>
+<title>Mijn Wasroute</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="theme-color" content="#a15a08">
+<meta name="theme-color" content="#0a6a88">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap">
@@ -150,7 +148,7 @@ textarea{width:100%;min-height:70px;border:1px solid var(--line);border-radius:1
 </head>
 <body data-profiel-titel="app">
 
-<header class="top gut"><div class="wrap"><div class="brand"><svg width="22" height="22" viewBox="0 0 26 26" aria-hidden="true" data-logo><path d="M13 3 20.1 7.5 20.1 16.5 13 21 5.9 16.5 5.9 7.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="13" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/></svg><span data-profiel="appNaam">Mijn Servicedienst</span></div><div class="who" id="who"></div><button class="mbtn" data-act="msgs" id="mbtn" aria-label="Berichten van de planner"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><b id="mcount" hidden></b></button></div></header>
+<header class="top gut"><div class="wrap"><div class="brand"><svg width="22" height="22" viewBox="0 0 26 26" aria-hidden="true" data-logo><path d="M13 2c4 5.2 7 9 7 12.6A7 7 0 0 1 6 14.6C6 11 9 7.2 13 2z" fill="currentColor"/></svg><span data-profiel="appNaam">Mijn Wasroute</span></div><div class="who" id="who"></div><button class="mbtn" data-act="msgs" id="mbtn" aria-label="Berichten van de planner"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><b id="mcount" hidden></b></button></div></header>
 <nav class="daynav gut" aria-label="Dag kiezen"><div class="wrap">
   <div style="display:grid;grid-template-columns:44px 1fr 44px;align-items:center;gap:8px">
     <button class="arrow" data-act="day" data-d="-1" aria-label="Vorige dag"><svg class="ic" viewBox="0 0 16 16"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -167,11 +165,7 @@ textarea{width:100%;min-height:70px;border:1px solid var(--line);border-radius:1
 <script src="profielen/schoonmaak-gebouwen.js"></script>
 <script src="profielen/technische-dienst.js"></script>
 <script>
-/* alleenState=true: zet alleen PRF/T (voor interne logica/regels), zonder de al-juiste statische
-   branding hierboven (titel, merknaam, icoon) te overschrijven met het generieke 'wassen'-profiel
-   en vervolgens weer terug te zetten als de echte route binnenkomt — dat gaf de zichtbare "flits"
-   naar "Mijn Wasroute" bij het opstarten. Zie ook js/01-kern.js voor dezelfde aanpak in de planner. */
-profielKies('wassen',true);
+profielKies('wassen');
 "use strict";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -269,13 +263,7 @@ async function loadMsgs(){
   un.forEach(m=>MSG_SEEN.add(m.id));if(!MSG_SEEN.size)MSG_SEEN.add('_');
   msgBadge();if(S.view==='msgs'){markRead();render()}else if(!S.form&&(fresh.length||S.data))render();
 }
-/* Merknaam voor de titel komt uit de DOM (de span die profielKies() bijhoudt), niet rechtstreeks uit T:
-   T staat vlak na het laden nog op het generieke 'wassen' (zie profielKies('wassen',true) hierboven),
-   terwijl de span al op het echte profiel van deze deployment staat (statisch, of na profielKies() met
-   de rit). Direct T.appNaam gebruiken gaf hier dezelfde "flits" als de titel/merknaam-bug die elders is
-   opgelost: zodra er ongelezen berichten waren (al vóór de eigen planning binnen was) sprong de titel
-   even naar het verkeerde profiel. */
-function msgBadge(){const n=unreadMsgs().length,b=$('#mcount');b.hidden=!n;b.textContent=n;$('#mbtn').setAttribute('aria-label',n?`Berichten van de planner, ${n} nieuw`:'Berichten van de planner');const naamEl=document.querySelector('[data-profiel=appNaam]'),naam=(naamEl&&naamEl.textContent)||T.appNaam;document.title=(n?`(${n}) `:'')+naam}
+function msgBadge(){const n=unreadMsgs().length,b=$('#mcount');b.hidden=!n;b.textContent=n;$('#mbtn').setAttribute('aria-label',n?`Berichten van de planner, ${n} nieuw`:'Berichten van de planner');document.title=(n?`(${n}) `:'')+T.appNaam}
 async function markRead(ids){
   const un=unreadMsgs().filter(m=>!ids||ids.includes(m.id));if(!un.length)return;
   const now=new Date().toISOString();un.forEach(m=>m.readAt=now);msgBadge();

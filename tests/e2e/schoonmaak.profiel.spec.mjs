@@ -12,8 +12,8 @@ test("profiel schoonmaak gebouwen: kiezen, importeren, plannen, medewerker-app",
   await page.request.post("/__test/reset");
   await openApp(page, DAG);
 
-  /* 1. Profiel kiezen in Beheer > Branche (eigen menu-item) */
-  await page.locator(`[data-act=navto][data-to="instellingen:branche"]`).first().evaluate(b => b.click());
+  /* 1. Profiel kiezen in Beheer > Planning en reistijd */
+  await page.locator(`[data-act=navto][data-to="instellingen:planning"]`).first().evaluate(b => b.click());
   await page.locator("#set_profiel").selectOption("schoonmaak-gebouwen");
   await page.locator("[data-act=saveset]").first().click();
   await expect(page.locator('[data-profiel="naam"]')).toHaveText("Schoonmaakroute");

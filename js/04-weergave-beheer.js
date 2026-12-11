@@ -11,7 +11,6 @@ const MENU_ITEMS={
   'medewerkers':['Gegevens medewerkers','Werktijden, standplaats, vaardigheden en app-link'],
   'afwezigheid':['Afwezigheid','Verlofkalender, ziekte, training en verlofsaldo'],
   'act:msgs':['Berichten','Berichten naar de app van medewerkers'],
-  'instellingen:branche':['Branche','Branche/profiel: woorden in de app, kolommen bij importeren en redenen in de medewerker-app'],
   'instellingen:planning':['Planning en reistijd','Rekenregels, pauze, werkdag en rijtijden'],
   'instellingen:types':[T.Types||'Reinigingstypes',T.TypesUitleg||'Soorten reiniging, duur en vaardigheden'],
   'instellingen:data':['Gegevens en back-up','Back-up kopiëren of terugzetten'],
@@ -24,7 +23,7 @@ const MENU_ITEMS={
 /* Menu-teksten die van het profiel afhangen: bijgewerkt bij elke profielkeuze */
 function menuProfiel(){MENU_ITEMS['opdrachten'][1]=T.opdrachtenUitleg;MENU_ITEMS['instellingen:types']=[T.Types,T.TypesUitleg];if(typeof MENU_SHORT!=='undefined'&&MENU_SHORT['instellingen:types'])MENU_SHORT['instellingen:types']=T.Types}
 const MENU_SHORT={'opdrachten':'Overzicht','medewerkers':'Gegevens'};
-const menuDefault=()=>({top:['planning','g:opdr','klanten','g:mw','g:beheer'],groups:{opdr:{l:'Opdrachten',items:['opdrachten','importlog','facturatie','act:import']},mw:{l:'Medewerkers',items:['medewerkers','afwezigheid','act:msgs']},beheer:{l:'Beheer',items:['instellingen:branche','instellingen:planning','instellingen:types','instellingen:data','instellingen:archief','instellingen:api','instellingen:menu','act:logout','act:beheerlock']}},hidden:[]});
+const menuDefault=()=>({top:['planning','g:opdr','klanten','g:mw','g:beheer'],groups:{opdr:{l:'Opdrachten',items:['opdrachten','importlog','facturatie','act:import']},mw:{l:'Medewerkers',items:['medewerkers','afwezigheid','act:msgs']},beheer:{l:'Beheer',items:['instellingen:planning','instellingen:types','instellingen:data','instellingen:archief','instellingen:api','instellingen:menu','act:logout','act:beheerlock']}},hidden:[]});
 function menuCfg(){
   let m=D.menu;if(!m||!m.top||!m.groups)m=D.menu=menuDefault();
   const placed=new Set([...m.top.filter(x=>!x.startsWith('g:')),...Object.values(m.groups).flatMap(g=>g.items),...(m.hidden||[])]);
@@ -760,16 +759,35 @@ function editOvr(wid,date){
     onDelete:cur?()=>{delete w.overrides[date];save();render();toast('Afwijkende werktijd verwijderd; de normale werktijd geldt weer.')}:null});
 }
 
+/* ---------- automatische back-ups (zie api/src/functions/backup.mjs) ---------- */
+let BKST={items:null,loading:false,err:''};
+async function loadBackups(){
+  if(BKST.loading)return;
+  BKST.loading=true;BKST.err='';
+  try{const d=await withPw(()=>api('/api/backup'));BKST.items=d.items||[]}
+  catch(e){BKST.err=apiErr(e)}
+  BKST.loading=false;if(S.setPage==='data')render();
+}
+function backupsHtml(){
+  if(!SERVER)return'';
+  if(BKST.items===null&&!BKST.loading)setTimeout(loadBackups,0);
+  const fmt=d=>{try{return fdate(d,{weekday:'short',day:'numeric',month:'short'})}catch(e){return d}};
+  const rows=(BKST.items||[]).map(d=>`<tr><td>${esc(fmt(d))} <span class="small muted">(${esc(d)})</span></td><td class="act"><button class="btn" data-act="backuprestore" data-datum="${esc(d)}">Terugzetten</button></td></tr>`).join('');
+  return`<section class="panel sec"><h2>Automatische back-ups</h2>
+  <p class="help">Zodra de app op een dag voor het eerst door iemand wordt geopend, wordt er automatisch een momentopname bewaard. De laatste 30 dagen blijven staan.</p>
+  ${BKST.loading?'<p class="small muted">Laden…</p>':BKST.err?`<p class="small" style="color:var(--bad)">${esc(BKST.err)}</p><div class="row"><button class="btn" data-act="backupretry">Opnieuw proberen</button></div>`:!rows?'<p class="small muted">Nog geen automatische back-ups.</p>':`<div class="tbl-wrap"><table><thead><tr><th>Datum</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`}
+  </section>`;
+}
+
 /* ---------- instellingen ---------- */
 function viewSettings(){
   const s=D.settings;
   const num=(k,l,h,step=1)=>`<label class="fld"><span>${l}</span><input type="number" step="${step}" id="set_${k}" data-set="${k}" value="${esc(s[k])}"><small class="muted">${h}</small></label>`;
   const tr=D.types.map(t=>`<tr><td><b>${esc(t.name)}</b></td><td class="mono">${t.dur} min</td><td>${t.skill?`<span class="chip">${esc(t.skill)}</span>`:'<span class="muted">iedereen</span>'}</td><td class="act"><button class="btn ghost" data-act="edittype" data-id="${t.id}" aria-label="Bewerken">${I.edit}</button></td></tr>`).join('');
   const orsPts=orsPointsFor(null),orsMiss=orsMissing(orsPts),orsTot=orsPts.length*(orsPts.length-1);
-  const pages={branche:`<section class="panel sec"><h2>Branche</h2>
+  const pages={planning:`<section class="panel sec"><h2>Reistijd en werkdag</h2>
+  <div class="subhd">Branche</div>
   <div class="settings"><label class="fld"><span>Branche (profiel)</span><select id="set_profiel" data-set="profiel">${Object.values(PROFIELEN).map(p=>`<option value="${esc(p.id)}"${(PRF&&PRF.id)===p.id?' selected':''}>${esc(p.label)}</option>`).join('')}</select><small class="muted">Woorden in de app, kolommen bij importeren, redenen in de medewerker-app en de grens voor vaste tijdsloten (nu ${prfRegel('slotMaxMin',60)} min). Publiceer opnieuw om de medewerker-app mee te laten gaan.</small></label></div>
-  <div class="row"><button class="btn primary" data-act="saveset">Opslaan en opnieuw plannen</button></div></section>`,
-  planning:`<section class="panel sec"><h2>Reistijd en werkdag</h2>
   <div class="subhd">Reistijd</div>
   <div class="settings"><label class="fld"><span>Bron voor reistijden</span><select id="set_travelSource" data-set="travelSource"><option value="schatting"${!useORS()?' selected':''}>Schatting (hemelsbreed × wegfactor)</option><option value="ors"${useORS()?' selected':''}>OpenRouteService (echte wegen)</option></select><small class="muted">Bij OpenRouteService gebruikt de app echte rijtijden over de weg. Waar die nog niet zijn opgehaald, wordt geschat.</small></label>
   <div class="fld"><span>OpenRouteService</span><div class="small">${SERVER?`${orsTot?`${orsTot-orsMiss} van ${orsTot} rijtijden opgehaald`:'Nog geen locaties'}${D.orsAt?` · bijgewerkt ${esc(new Date(D.orsAt).toLocaleString('nl-NL',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}`:''}`:'Werkt op een gehoste versie van deze app, met ORS_API_KEY in de omgevingsinstellingen.'}</div><div class="row" style="margin-top:6px"><button class="btn sm" data-act="orsfetch"${SERVER?'':' disabled'}>${I.route} Rijtijden ophalen</button>${D.ors&&Object.keys(D.ors).length?'<button class="btn sm ghost" data-act="orsclear">Opgehaalde rijtijden wissen</button>':''}</div><small class="muted">Haalt rijtijden op tussen alle standplaatsen en locaties met opdrachten vanaf vandaag. Nieuwe locaties? Klik opnieuw; alleen wat ontbreekt wordt opgehaald.</small></div></div>
@@ -792,7 +810,7 @@ function viewSettings(){
   <p class="help">Gegevens worden in deze browser bewaard. Kopieer een back-up om ze elders te gebruiken of terug te zetten.</p>
   <p class="small muted">Versie van deze app: ${BUILD}</p>
   <div class="row"><button class="btn" data-act="export">${I.copy} Back-up kopiëren</button><button class="btn" data-act="restore">${I.imp} Back-up terugzetten</button><button class="btn danger" data-act="reset">Voorbeelddata herstellen</button><button class="btn danger" data-act="removesample">Voorbeelddata verwijderen</button></div>
-</section>`};
+</section>${backupsHtml()}`};
   if(S.setPage==='menu')return viewMenu();
   if(S.setPage==='api')return viewApi();
   return pages[S.setPage]||pages.planning;
@@ -824,7 +842,7 @@ function viewApi(){
   +box('ai','AI-advies (Claude)','Slim voorstel en vragen over de planning',SERVER?'<span class="chip">Via server</span>':'<span class="chip ok">Actief in Claude</span>',`
     <p class="small" style="margin:0">${SERVER?'Werkt via de serverfunctie ai-advies van deze deployment, met je eigen API-sleutel. Bij een fout vraagt de app om het app-wachtwoord.':'In Claude werkt het AI-advies direct, zonder sleutel.'}</p>`)
   +box('app','Medewerker-app','Ritten publiceren, meldingen en berichten',SERVER?'<span class="chip ok">Actief</span>':'<span class="chip">Alleen op een gehoste versie</span>',`
-    <p class="small" style="margin:0 0 10px">Ritten, gereedmeldingen en berichten worden bewaard in de serveropslag (Blob Storage). Elke medewerker heeft een persoonlijke link.</p>
+    <p class="small" style="margin:0 0 10px">Ritten, gereedmeldingen en berichten worden bewaard op de server van deze deployment. Elke medewerker heeft een persoonlijke link.</p>
     <div class="row"><button class="btn sm" data-act="navto" data-to="medewerkers">Links van medewerkers</button></div>`);
 }
 function editType(id){

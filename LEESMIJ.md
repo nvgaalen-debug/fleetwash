@@ -67,19 +67,3 @@ Koppeling activeren (functie `netlify/functions/bc-sync.mjs`): installeer eerst 
 - `BC_ENVIRONMENT` (bijv. Production of Sandbox) en `BC_COMPANY_NAME` (naam van het bedrijf zoals in BC; of `BC_COMPANY_ID` met de GUID)
 Controleer met Opdrachten > Naar Business Central > Koppeling testen.
 Daarna: Opdrachten > Naar Business Central > Verstuur naar BC. De kolom "In BC" toont of een regel open, op factuur of gefactureerd is.
-
-## Licentie/staffels (abonnementen per klant)
-Dit geldt voor de Azure-deployment (`api/src/functions/`), niet voor de Netlify-functies: daar loopt
-geen `/api/state`, dus daar is ook niets om een limiet aan op te hangen.
-
-Zet op een klant-omgeving (Azure Static Web App > Instellingen > Omgevingsvariabelen) de variabele
-`LICENSE_LIMITS`, bijv. `LICENSE_LIMITS=workers:10` voor maximaal 10 medewerkers. Een opslag (PUT
-`/api/state`) die de medewerkerslijst (`D.workers`) over die limiet laat gaan, wordt geweigerd (422) —
-zie `api/src/lib/license.mjs` en de controle in `api/src/functions/state.mjs`. `GET /api/license` geeft
-de huidige stand terug (`{ tier, limieten: { workers: { aantal, limiet, vol } } }`); `LICENSE_TIER` is
-alleen een label. Geen `LICENSE_LIMITS` ingesteld = geen gedragsverschil met nu.
-
-Een limiet op het **aantal planners** kan dit (nog) niet afdwingen: planners loggen in via Entra ID
-(Azure AD), niet via `D`, dus dat aantal staat niet in de planningsdata. Zolang dat niet verandert,
-blijft het aantal planners per klant handmatig bewaken (hoeveel accounts in de AAD-groep/app-
-registratie van die klant staan).

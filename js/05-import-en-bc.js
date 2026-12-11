@@ -158,13 +158,14 @@ function parseSheet(rows,opts={}){
   }
   return{items,skipped,stat,badCity,log,lookups:[...lookups.values()],noCust:c.cust<0,cust:fixedCust,meta};
 }
-const isSample=()=>D.customers.some(c=>/^c\d+$/.test(c.id))&&D.customers.some(c=>c.name==='Autobedrijf Van Dijk');
+/* Herkent de meegeleverde voorbeelddata van ELK profiel (wassen, schoonmaak, technische-dienst, ...) aan de
+   gegenereerde id's (zie sample() in js/01-kern.js en removeSample() hieronder), niet aan een vaste klantnaam
+   uit één specifiek profiel: anders leek er bij andere profielen (bijv. een Servicedienst-deployment) nooit
+   voorbeelddata aanwezig, ook vlak na "Voorbeelddata herstellen". */
+const isSample=()=>D.customers.some(c=>/^c\d+$/.test(c.id));
 function removeSample(){
   D.customers=D.customers.filter(c=>!/^c\d+$/.test(c.id));D.locations=D.locations.filter(l=>!/^l\d+$/.test(l.id));D.jobs=D.jobs.filter(j=>!/^j\d+$/.test(j.id));
-  /* Voorbeelddata staat over meerdere weken (zie sample()); ruim elke dag op die daardoor geen
-     opdrachten meer overhoudt, in plaats van twee vaste datums te verwachten. */
-  for(const dt of Object.keys(D.plans))if(!D.jobs.some(j=>j.date===dt))delete D.plans[dt];
-  index();
+  delete D.plans['2026-10-29'];delete D.plans['2026-10-30'];index();
 }
 let XIMP=null;
 const todayIso=()=>new Date().toISOString().slice(0,10);

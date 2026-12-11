@@ -29,7 +29,7 @@ function pwDialog(done){
   let pref=true;try{pref=localStorage.getItem('wasroute.pwpref')!=='0'}catch(e){}
   ov.innerHTML=`<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="pwT" style="width:min(460px,100%)"><form id="pwF" autocomplete="on">
     <h3 id="pwT">App-wachtwoord</h3>
-    <p class="note">Vul het wachtwoord in dat als APP_PASSWORD is ingesteld in de omgevingsinstellingen van deze deployment. De app controleert het meteen.</p>
+    <p class="note">Vul het ingestelde app-wachtwoord (APP_PASSWORD) in. De app controleert het meteen.</p>
     <input type="text" name="username" value="wasroute" autocomplete="username" hidden>
     <label class="fld"><span>Wachtwoord</span><input type="password" id="pwI" name="password" autocomplete="current-password" required></label>
     <label class="chk" style="margin-top:12px"><input type="checkbox" id="pwK"${pref?' checked':''}> <span>Onthoud op deze computer <span class="muted small">(zet uit op een gedeelde computer)</span></span></label>
@@ -72,7 +72,7 @@ function pubChip(date){if(!SERVER||!jobsOn(date).length)return'';const P=D.plans
   if(!P||!P.pubSig)return'<span class="chip warn">Niet gepubliceerd</span>';
   return P.pubSig===pubSig(date)?`<span class="chip ok">Gepubliceerd ${esc(hm(P.pubAt))}</span>`:'<span class="chip warn">Gewijzigd na publicatie</span>'}
 function openPublish(){
-  if(!SERVER){openForm({title:'Medewerker-app',note:'Publiceren naar de medewerker-app werkt op een gehoste versie van deze app (met server). Daar bewaart een serverfunctie de ritten, zodat medewerkers ze op hun telefoon zien. Deze versie in Claude bewaart alles alleen in je eigen browser.',fields:[],values:{},okLabel:'Begrepen',onSave:()=>''});return}
+  if(!SERVER){openForm({title:'Medewerker-app',note:'Publiceren naar de medewerker-app werkt op een gehoste versie van deze app, met server. Daar bewaart een serverfunctie de ritten, zodat medewerkers ze op hun telefoon zien. Deze versie in Claude bewaart alles alleen in je eigen browser.',fields:[],values:{},okLabel:'Begrepen',onSave:()=>''});return}
   openForm({title:'Publiceren naar medewerkers',note:'Medewerkers zien hun afspraken in de app zodra je publiceert. Publiceer opnieuw na wijzigingen; meldingen die al binnen zijn blijven bewaard.',
     fields:[{k:'n',label:'Welke dagen',type:'select',wide:1,options:[['1','Alleen '+fdate(S.date,{weekday:'long',day:'numeric',month:'long'})],['7','7 dagen vanaf '+fdate(S.date,{day:'numeric',month:'short'})],['14','14 dagen vanaf '+fdate(S.date,{day:'numeric',month:'short'})]]}],
     values:{n:'7'},okLabel:'Publiceren',onSave:v=>{doPublish(+v.n);return''}});
@@ -179,7 +179,7 @@ async function sendMsg(){
   if(!text){toast('Schrijf eerst een bericht.');return}
   const wids=MV.wid==='all'?[...MV.sel]:[MV.wid];if(!wids.length){toast('Kies minimaal één medewerker.');return}
   const body={action:'send',wids,text,urgent:MV.urgent,date:S.date,ref:MV.ref};
-  if(!SERVER){const now=new Date().toISOString();D.msgs=(D.msgs||[]).concat(wids.map(w=>({id:uid('m'),wid:w,from:'planner',text,urgent:MV.urgent,date:S.date,ref:MV.ref,at:now,readAt:null})));save();MV.draft='';MV.ref='';$('#msgTxt').value='';renderMsgs();toast('Voorbeeld: op een gehoste versie van deze app gaat dit naar de medewerker-app.');return}
+  if(!SERVER){const now=new Date().toISOString();D.msgs=(D.msgs||[]).concat(wids.map(w=>({id:uid('m'),wid:w,from:'planner',text,urgent:MV.urgent,date:S.date,ref:MV.ref,at:now,readAt:null})));save();MV.draft='';MV.ref='';$('#msgTxt').value='';renderMsgs();toast('Voorbeeld: op een gehoste versie van deze app gaat dit naar de app.');return}
   const btn=document.querySelector('[data-act="msgsend"]');if(btn)btn.disabled=true;
   try{const d=await withPw(()=>api('/api/berichten',{method:'POST',body:JSON.stringify(body)}));MSG.list=MSG.list.concat(d.messages||[]);MV.draft='';{const t=$('#msgTxt');if(t)t.value=''}MV.ref='';MV.urgent=false;renderMsgs();
     toast(wids.length>1?`Bericht verstuurd naar ${wids.length} medewerkers.`:`Bericht verstuurd naar ${WRK[wids[0]].name}.`)}
@@ -475,7 +475,7 @@ function sickApply(gs){
   save();render();openSickResult();toast(`${n} afspraak/afspraken ingepland volgens het AI-plan en vastgezet.`);
 }
 
-/* AI-route: binnen Claude via de sample-capability, op een gehoste versie (Azure, Netlify, ...) via de serverfunctie /api/ai-advies met de API-sleutel uit de omgevingsinstellingen */
+/* AI-route: binnen Claude via de sample-capability, op een gehoste versie met server (bijv. Azure of Netlify) via de serverfunctie /api/ai-advies met de API-sleutel uit de omgeving */
 function aiMode(){if(SAMPLE)return'claude';try{if(!window.claude&&/^https?:$/.test(location.protocol))return'server'}catch(e){}return null}
 const PWKEY='wasroute.aipw';
 let PWMEM='';
@@ -619,7 +619,7 @@ Antwoord met alleen een JSON-object, zonder andere tekst, in het Nederlands, kor
   }catch(err){
     const e=err&&err.name==='AbortError'?{code:'cancelled'}:err instanceof SyntaxError?{code:'invalid_json',text:raw}:(err||{});
     out.textContent=e.code==='invalid_json'?(e.text||''):'';out.hidden=!out.textContent;
-    const msg={not_granted:'Je hebt Claude niet toegestaan voor deze pagina.',sampling_disabled:'Claude is niet beschikbaar voor dit account.',rate_limited:'Even te veel verzoeken of je tegoed is op. Probeer het later opnieuw.',session_expired:'Log opnieuw in bij Claude en probeer het nog eens.',refused:'Claude kon hier geen advies over geven.',invalid_json:'Het advies kwam niet in de verwachte vorm. Klik nog een keer op de knop.',pw:'Vul het app-wachtwoord in en klik opnieuw op de knop.',nofn:'De AI-functie is niet gevonden op deze site. Controleer of de serverfunctie is meegedeployed.',srv:e.message?'AI-functie gaf een fout: '+e.message:'De AI-functie gaf geen antwoord. Controleer de API-sleutel in de omgevingsinstellingen.'};
+    const msg={not_granted:'Je hebt Claude niet toegestaan voor deze pagina.',sampling_disabled:'Claude is niet beschikbaar voor dit account.',rate_limited:'Even te veel verzoeken of je tegoed is op. Probeer het later opnieuw.',session_expired:'Log opnieuw in bij Claude en probeer het nog eens.',refused:'Claude kon hier geen advies over geven.',invalid_json:'Het advies kwam niet in de verwachte vorm. Klik nog een keer op de knop.',pw:'Vul het app-wachtwoord in en klik opnieuw op de knop.',nofn:'De AI-functie is niet gevonden op deze site. Deploy de site inclusief de serverfuncties.',srv:e.message?'AI-functie gaf een fout: '+e.message:'De AI-functie gaf geen antwoord. Controleer de API-sleutel in de omgevingsinstellingen.'};
     if(e.code!=='cancelled')note.textContent=msg[e.code]||'Het advies kon niet worden opgehaald. Probeer het opnieuw.';
     if(['not_granted','sampling_disabled','not_declared','capability_disabled','capability_removed'].includes(e.code))btn.hidden=true;
     btn.disabled=false;stop.hidden=true;AICTL=null;return;

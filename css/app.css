@@ -397,6 +397,16 @@ h2+.subhd{margin-top:4px}
 .fld>span,.fld legend{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;padding:0}
 .fld input,.fld select,.fld textarea{padding:8px 9px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);width:100%;min-width:0}
 .fld textarea{min-height:110px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+/* .fld.group: inklapbaar blok binnen een formulier (zie fieldHtml() in js/05-import-en-bc.js),
+   bijv. "Business Central" bij een klant — dezelfde pijltje-stijl als .apibox, maar compacter en
+   als normaal grid-item (grid-column:1/-1) zodat het past tussen de overige velden in .fgrid. */
+.fld.group{border:1px solid var(--line);border-radius:var(--r);padding:0}
+.fld.group>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:9px 12px;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.fld.group>summary::-webkit-details-marker{display:none}
+.fld.group>summary::before{content:'';width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s;flex:none}
+.fld.group[open]>summary::before{transform:rotate(45deg)}
+.fld.group>summary:hover{color:var(--ink)}
+.fld.group>.fgrid{padding:0 12px 12px}
 .checks{display:flex;flex-wrap:wrap;gap:6px 14px;padding-top:4px}
 .chk{display:inline-flex;gap:6px;align-items:center;font-size:14px}
 .dlg-foot{display:flex;gap:8px;align-items:center;margin-top:16px;flex-wrap:wrap}

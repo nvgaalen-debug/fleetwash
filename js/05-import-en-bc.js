@@ -29,22 +29,30 @@ document.addEventListener('keydown',e=>{const b=e.target.closest&&e.target.close
 
 /* ---------- formulier-dialoog ---------- */
 let FORM=null;
-function fieldHtml(f,v){
+/* 'group': een inklapbaar blok (<details>, zelfde chevron als .apibox) met eigen geneste velden —
+   voor secties die niet iedereen direct nodig heeft (bijv. Business Central-instellingen bij een
+   nieuwe klant). open:1 op het group-veld zelf opent het blok standaard; anders begint het dicht,
+   zodat het formulier er rustiger uitziet. Formuliercode die o.fields doorloopt (validatie,
+   waarden verzamelen, formDraft) gebruikt flattenFields() zodat geneste velden gewoon meetellen. */
+function flattenFields(fields){return fields.flatMap(f=>f.type==='group'?flattenFields(f.fields):[f])}
+function fieldHtml(f,v,values){
   const id='f_'+f.k,w=f.wide?' wide':'';
   if(f.type==='select')return`<label class="fld${w}"><span>${esc(f.label)}</span><select id="${id}">${f.options.map(([a,b])=>`<option value="${esc(a)}"${String(v??'')===String(a)?' selected':''}>${esc(b)}</option>`).join('')}</select></label>`;
   if(f.type==='checks')return`<fieldset class="fld wide"><legend>${esc(f.label)}</legend><div class="checks">${f.options.length?f.options.map(([a,b])=>`<label class="chk"><input type="checkbox" name="${id}" value="${esc(a)}"${(v||[]).map(String).includes(String(a))?' checked':''}>${esc(b)}</label>`).join(''):'<span class="muted small">Geen opties. Voeg vaardigheden toe via '+T.Types.toLowerCase()+'.</span>'}</div></fieldset>`;
   if(f.type==='combo')return comboHtml(f,v);
   if(f.type==='heading')return`<div class="fld wide fsec">${esc(f.label)}</div>`;
   if(f.type==='textarea')return`<label class="fld wide"><span>${esc(f.label)}</span><textarea id="${id}"${f.plain?' class="plain"':''} placeholder="${esc(f.ph||'')}">${esc(v??'')}</textarea></label>`;
+  if(f.type==='group')return`<details class="fld wide group"${f.open?' open':''}><summary>${esc(f.label)}</summary><div class="fgrid">${f.fields.map(sf=>fieldHtml(sf,values[sf.k],values)).join('')}</div></details>`;
   return`<label class="fld${w}"><span>${esc(f.label)}</span><input id="${id}" type="${f.type||'text'}" value="${esc(v??'')}"${f.ph?` placeholder="${esc(f.ph)}"`:''}${f.req?' required':''}${f.step?` step="${f.step}"`:''}></label>`;
 }
 function openForm(o){
   FORM=o;MV=null;const m=$('#modal');
-  m.innerHTML=`<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgT"><form id="dlgF" novalidate><h3 id="dlgT">${esc(o.title)}</h3>${o.note?`<p class="note">${esc(o.note)}</p>`:''}<div class="fgrid">${o.fields.map(f=>fieldHtml(f,o.values[f.k])).join('')}</div><p class="hint" id="dlgErr" style="color:var(--bad)" hidden></p><div class="dlg-foot">${o.onDelete?'<button type="button" class="btn danger" data-act="dlgdel">Verwijderen</button>':''}${o.extra||''}<span class="sp"></span><button type="button" class="btn" data-act="dlgx">Annuleren</button><button type="submit" class="btn primary">${esc(o.okLabel||'Opslaan')}</button></div></form></div>`;
+  m.innerHTML=`<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgT"><form id="dlgF" novalidate><h3 id="dlgT">${esc(o.title)}</h3>${o.note?`<p class="note">${esc(o.note)}</p>`:''}<div class="fgrid">${o.fields.map(f=>fieldHtml(f,o.values[f.k],o.values)).join('')}</div><p class="hint" id="dlgErr" style="color:var(--bad)" hidden></p><div class="dlg-foot">${o.onDelete?'<button type="button" class="btn danger" data-act="dlgdel">Verwijderen</button>':''}${o.extra||''}<span class="sp"></span><button type="button" class="btn" data-act="dlgx">Annuleren</button><button type="submit" class="btn primary">${esc(o.okLabel||'Opslaan')}</button></div></form></div>`;
   m.hidden=false;const first=m.querySelector('input,select,textarea');if(first)first.focus();
   $('#dlgF').addEventListener('submit',e=>{e.preventDefault();
-    for(const f of o.fields){if(f.req){const el=$('#f_'+f.k);if(el&&!String(el.value).trim()){return showErr(f.type==='combo'?`Kies een ${f.label.toLowerCase()} uit de lijst.`:`Vul "${f.label}" in.`)}}}
-    const v={};for(const f of o.fields){if(f.type==='heading')continue;if(f.type==='checks')v[f.k]=[...document.querySelectorAll(`[name="f_${f.k}"]:checked`)].map(i=>f.num?+i.value:i.value);else{const el=$('#f_'+f.k);v[f.k]=f.type==='number'?(el.value===''?'':+el.value):el.value.trim()}}
+    const fields=flattenFields(o.fields);
+    for(const f of fields){if(f.req){const el=$('#f_'+f.k);if(el&&!String(el.value).trim()){return showErr(f.type==='combo'?`Kies een ${f.label.toLowerCase()} uit de lijst.`:`Vul "${f.label}" in.`)}}}
+    const v={};for(const f of fields){if(f.type==='heading')continue;if(f.type==='checks')v[f.k]=[...document.querySelectorAll(`[name="f_${f.k}"]:checked`)].map(i=>f.num?+i.value:i.value);else{const el=$('#f_'+f.k);v[f.k]=f.type==='number'?(el.value===''?'':+el.value):el.value.trim()}}
     if(v.priority!=null&&v.priority!=='')v.priority=+v.priority;
     const err=o.onSave(v);if(err)return showErr(err);closeForm();});
 }
@@ -53,7 +61,7 @@ let NEW_CUS_BACK=null, NEW_LOC_ID=null;   // terugkeer naar het opdrachtformulie
 function closeForm(){$('#modal').hidden=true;$('#modal').innerHTML='';FORM=null;MV=null;
   if(NEW_CUS_BACK){const cb=NEW_CUS_BACK,id=NEW_LOC_ID;NEW_CUS_BACK=null;NEW_LOC_ID=null;setTimeout(()=>cb(id),0)}}
 /* Waarden van het open formulier, zoals bij opslaan */
-function formDraft(fields){const v={};for(const f of fields){if(f.type==='heading'||f.type==='checks')continue;const el=$('#f_'+f.k);if(el)v[f.k]=el.value}return v}
+function formDraft(fields){const v={};for(const f of flattenFields(fields)){if(f.type==='heading'||f.type==='checks')continue;const el=$('#f_'+f.k);if(el)v[f.k]=el.value}return v}
 
 /* ---------- import / export ---------- */
 function openImport(){

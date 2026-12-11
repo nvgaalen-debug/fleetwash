@@ -8,12 +8,8 @@
 // (zie de 422-afhandeling in state.mjs).
 
 import { app } from "@azure/functions";
-import { TableClient } from "@azure/data-tables";
 import { licentieStatus } from "../lib/license.mjs";
-
-const TABLE = "plannerstate";
-const PK = "planner";
-const META = "meta";
+import { readState } from "./state.mjs";
 
 const json = (data, status = 200) => ({
   status,
@@ -21,44 +17,18 @@ const json = (data, status = 200) => ({
   jsonBody: data,
 });
 
-let tableReady;
-function table() {
-  if (!tableReady) {
-    const conn = process.env.AZURE_STORAGE_CONNECTION_STRING;
-    if (!conn) throw new Error("AZURE_STORAGE_CONNECTION_STRING is niet ingesteld.");
-    const client = TableClient.fromConnectionString(conn, TABLE);
-    tableReady = client.createTable().catch(() => {}).then(() => client);
-  }
-  return tableReady;
-}
-
-const chunkKey = (i) => "c" + String(i).padStart(4, "0");
-
-async function readChunks(t, count) {
-  const parts = await Promise.all(
-    Array.from({ length: count }, (_, i) => t.getEntity(PK, chunkKey(i)).then((e) => e.d || ""))
-  );
-  return parts.join("");
-}
-
 async function handler(req) {
   const pw = process.env.APP_PASSWORD;
   if (pw && req.headers.get("x-app-password") !== pw) return json({ error: "Wachtwoord vereist." }, 401);
 
-  let t;
-  try {
-    t = await table();
-  } catch (e) {
-    return json({ error: e.message }, 500);
-  }
-
+  // readState() (state.mjs) kent de huidige opslag-generatie van de stukken (zie de fix voor
+  // gelijktijdige PUT's daar) — die logica hier dupliceren gaf eerder precies dat soort bugs.
   let data = {};
   try {
-    const meta = await t.getEntity(PK, META);
-    data = JSON.parse(await readChunks(t, Number(meta.chunks || 0)));
+    const st = await readState();
+    data = st.data || {};
   } catch (e) {
-    if (e.statusCode !== 404) return json({ error: "Kon de planning niet lezen." }, 502);
-    // 404 = nog geen planning opgeslagen -> data blijft {}, alle tellingen worden dan 0.
+    return json({ error: "Kon de planning niet lezen." }, 502);
   }
 
   return json(licentieStatus(data), 200);

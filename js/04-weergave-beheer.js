@@ -212,14 +212,18 @@ function viewPlanning(){
     <div class="kpi"><b>${nUtil?Math.round(util/nUtil*100):0}%</b><span>benutting werktijd</span></div>
     <div class="kpi ${warn?'bad':'okk'}"><b>${warn}</b><span>waarschuwingen</span></div>
     ${stKpi(st.date,rows,P)}
-    <div class="acts">${orsChip(st.date,rows)}${edited}${pubChip(st.date)}${msgBtn()}<button class="btn" data-act="publish" title="Ritten klaarzetten in de medewerker-app">${I.send} Publiceer naar medewerkers</button>
-      <div class="navg"><button class="btn" data-act="navg" aria-haspopup="true" aria-expanded="false" title="Meer acties voor deze dag">${I.more} Meer</button>
-        <div class="navmenu" role="menu" style="min-width:250px">
-          <button role="menuitem" data-act="unpinall"><b>${I.unlock} Vastzetten opheffen</b><small>Alle handmatige vastzettingen voor deze dag opheffen</small></button>
-          <button role="menuitem" data-act="mailklant"><b>Mail planning klant</b><small>Planning van deze dag per klant mailen</small></button>
+    <div class="acts">
+      <div class="acts-status">${orsChip(st.date,rows)}${edited}${pubChip(st.date)}</div>
+      <div class="acts-buttons">${msgBtn()}<button class="btn" data-act="publish" title="Ritten klaarzetten in de medewerker-app">${I.send} Publiceer naar medewerkers</button>
+        <div class="navg"><button class="btn" data-act="navg" aria-haspopup="true" aria-expanded="false" title="Meer acties voor deze dag">${I.more} Meer</button>
+          <div class="navmenu" role="menu" style="min-width:250px">
+            <button role="menuitem" data-act="unpinall"><b>${I.unlock} Vastzetten opheffen</b><small>Alle handmatige vastzettingen voor deze dag opheffen</small></button>
+            <button role="menuitem" data-act="mailklant"><b>Mail planning klant</b><small>Planning van deze dag per klant mailen</small></button>
+          </div>
         </div>
+        <button class="btn primary" data-act="auto">${I.auto} Automatisch plannen</button>
       </div>
-      <button class="btn primary" data-act="auto">${I.auto} Automatisch plannen</button></div>
+    </div>
   </section>`;
   if(!jobs.length)return kpis+`<section class="panel empty"><h2>Geen opdrachten op ${esc(fdate(st.date))}</h2><p>Voeg opdrachten toe onder Opdrachten of kies een andere datum.</p><button class="btn primary" data-act="newjob">${I.plus} Nieuwe opdracht</button></section>`;
   return kpis+sickBanner()+reportsPanel(st)+timeline(st)+`<div class="split">${mapPanel(st)}${routePanel(st)}</div>`+unplannedPanel(st)
@@ -418,7 +422,11 @@ function editJob(id,preset,concept){
       replan([v.date]);toast('Opdracht toegevoegd en ingepland.')},
     onDelete:id?()=>{D.jobs=D.jobs.filter(x=>x.id!==id);replan([old]);toast('Opdracht verwijderd.')}:null});
 }
-function replan(dates){index();for(const d of new Set(dates.filter(Boolean))){if(jobsOn(d).length||D.plans[d])autoPlan(d)}save();render()}
+/* Een gearchiveerde dag is een afgesloten record (zie archiefHtml()/archiveerDag()): die wordt hier
+   nooit opnieuw doorgerekend, ook niet als een instellingen-/branche-wissel of een klant-/locatie-
+   wijziging toevallig ook die datum raakt. Dat scheelt onnodig rekenwerk en voorkomt dat een dag die
+   al als "klaar" is gearchiveerd met terugwerkende kracht toch nog verandert. */
+function replan(dates){index();for(const d of new Set(dates.filter(Boolean))){if(D.plans[d]&&D.plans[d].archived)continue;if(jobsOn(d).length||D.plans[d])autoPlan(d)}save();render()}
 /* ---------- rechtermuisknop op het planbord ---------- */
 function closeCtx(){const c=$('#ctx');if(c)c.remove()}
 function openCtx(x,y,html,title){

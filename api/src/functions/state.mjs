@@ -44,11 +44,15 @@ function table() {
   return tableReady;
 }
 
-const chunkKey = (i) => "c" + String(i).padStart(4, "0");
+// chunkKey(i, gen): gen is een korte, willekeurige "generatie"-code die per PUT-poging uniek is (zie
+// hieronder). Zonder gen (oude, vóór deze fix geschreven rijen) wordt de kale sleutel gebruikt, zodat
+// bestaande planningen gewoon leesbaar blijven.
+const chunkKey = (i, gen) => "c" + String(i).padStart(4, "0") + (gen ? "-" + gen : "");
+const newGen = () => Math.random().toString(36).slice(2, 8);
 
-async function readChunks(t, count) {
+async function readChunks(t, count, gen) {
   const parts = await Promise.all(
-    Array.from({ length: count }, (_, i) => t.getEntity(PK, chunkKey(i)).then((e) => e.d || ""))
+    Array.from({ length: count }, (_, i) => t.getEntity(PK, chunkKey(i, gen)).then((e) => e.d || ""))
   );
   return parts.join("");
 }
@@ -64,7 +68,7 @@ export async function readState() {
     if (e.statusCode === 404) return { data: null, version: 0 };
     throw e;
   }
-  const text = await readChunks(t, Number(meta.chunks || 0));
+  const text = await readChunks(t, Number(meta.chunks || 0), meta.gen);
   return { data: JSON.parse(text), version: Number(meta.version || 0) };
 }
 
@@ -119,21 +123,37 @@ async function handler(req) {
       return json({ error: "Iemand anders heeft de planning al opgeslagen. Ververs de pagina.", version: currentVersion }, 409);
     }
 
+    // Elke PUT-poging schrijft zijn stukken onder een eigen, unieke generatie weg (chunkKey(i, gen)) in
+    // plaats van de kale sleutel ("c0000", ...). Zonder dit zouden twee planners die (bijna) tegelijk
+    // opslaan dezelfde fysieke rijen overschrijven: de optimistic-concurrency-check hieronder (op de
+    // metadata-rij) voorkomt dan wel dat de VERLIEZENDE PUT een hogere versie claimt, maar diens
+    // stukken konden alsnog de WINNENDE PUT's data overschrijven (of andersom) — stille datacorruptie,
+    // ook al meldt de server netjes een 409. Met een eigen generatie per poging kan dat niet meer: de
+    // verliezer schrijft naar rijen die niemand ooit leest, en wordt hieronder (of bij een volgende PUT)
+    // gewoon opgeruimd.
+    const gen = newGen();
     try {
-      // 1. Stukken wegschrijven
+      // 1. Stukken van déze poging wegschrijven, onder de eigen generatie
       await Promise.all(
         Array.from({ length: count }, (_, i) =>
-          t.upsertEntity({ partitionKey: PK, rowKey: chunkKey(i), d: text.slice(i * CHUNK, (i + 1) * CHUNK) }, "Replace")
+          t.upsertEntity({ partitionKey: PK, rowKey: chunkKey(i, gen), d: text.slice(i * CHUNK, (i + 1) * CHUNK) }, "Replace")
         )
       );
-      // 2. Oude, overbodige stukken opruimen
-      const oldCount = meta ? Number(meta.chunks || 0) : 0;
-      for (let i = count; i < oldCount; i++) await t.deleteEntity(PK, chunkKey(i)).catch(() => {});
-      // 3. Metadata als laatste bijwerken: dan is de nieuwe versie pas zichtbaar als alle stukken er staan
-      const newMeta = { partitionKey: PK, rowKey: META, version: currentVersion + 1, chunks: count, updatedAt: new Date().toISOString() };
+      // 2. Metadata bijwerken: dit is het punt waarop deze poging officieel "wint" of niet (etag-check).
+      //    Pas hierna is de nieuwe generatie zichtbaar voor lezers.
+      const newMeta = { partitionKey: PK, rowKey: META, version: currentVersion + 1, chunks: count, gen, updatedAt: new Date().toISOString() };
       if (meta) await t.updateEntity(newMeta, "Replace", { etag: meta.etag || "*" });
       else await t.createEntity(newMeta);
+      // 3. Pas ná het winnen: de stukken van de vórige generatie opruimen (best effort; een fout hier
+      //    kost alleen wat onbenutte opslag, nooit zichtbare data).
+      if (meta) {
+        const oldCount = Number(meta.chunks || 0), oldGen = meta.gen;
+        for (let i = 0; i < oldCount; i++) await t.deleteEntity(PK, chunkKey(i, oldGen)).catch(() => {});
+      }
     } catch (e) {
+      // Verloren: onze zojuist weggeschreven stukken (generatie `gen`) opruimen — ze zijn nooit door de
+      // metadata aangewezen en dus nooit gelezen, maar laten liggen heeft geen zin.
+      for (let i = 0; i < count; i++) await t.deleteEntity(PK, chunkKey(i, gen)).catch(() => {});
       if (e.statusCode === 412 || e.statusCode === 409) {
         return json({ error: "Iemand anders heeft de planning net opgeslagen. Ververs de pagina.", version: currentVersion }, 409);
       }

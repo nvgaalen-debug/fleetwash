@@ -113,18 +113,32 @@ select.mini{padding:4px 6px;border:1px solid var(--line);border-radius:var(--r);
 .sp{flex:1}
 /* KPI-strook: compact (cijfers + labels mogen klein, dit is een samenvatting, geen leesmoment) zodat er
    onder aan de streep meer ruimte overblijft voor de dagplanning zelf. */
-.kpis{display:flex;flex-wrap:wrap;gap:4px 22px;align-items:baseline;padding:9px 16px}
-.kpi{display:flex;flex-direction:column;gap:1px}
+.kpis{display:flex;flex-wrap:wrap;gap:4px 22px;align-items:baseline;padding:9px 16px;max-width:100%}
+.kpi{display:flex;flex-direction:column;gap:1px;min-width:0}
 .kpi b{font:600 18px/1.1 var(--f-disp)}
 .kpi span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
 .kpi.bad b{color:var(--bad)} .kpi.okk b{color:var(--ok)}
 /* .acts: twee duidelijk gescheiden groepen — status (chips: wat IS de toestand van deze dag) links,
    acties (knoppen: wat KAN de planner doen) rechts van een dunne scheidingslijn. Eerder stonden chips en
-   knoppen door elkaar in één rij, waardoor niet direct duidelijk was wat status was en wat actie. */
-.kpis .acts{margin-left:auto;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-.acts-status{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.acts-buttons{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+   knoppen door elkaar in één rij, waardoor niet direct duidelijk was wat status was en wat actie.
+   min-width:0 op .acts/.acts-status/.acts-buttons is bewust: flex-items krijgen van zichzelf
+   min-width:auto (= hun ongebroken inhoud), waardoor flex-wrap ze bij weinig ruimte niet laat
+   afbreken maar laat overlopen (chips/knoppen vallen dan buiten het scherm, zonder scrollbar op
+   mobiel). Met min-width:0 mogen ze wél krimpen, zodat flex-wrap ze netjes naar een nieuwe regel
+   zet in plaats van ze af te snijden. */
+.kpis .acts{margin-left:auto;display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;min-width:0;max-width:100%}
+.acts-status{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.acts-buttons{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
 .acts-status:not(:empty) + .acts-buttons{padding-left:14px;border-left:1px solid var(--line)}
+/* Op smalle schermen is er vaak niet genoeg ruimte om status én acties nog naast de KPI's op één
+   regel te proberen te passen voordat ze intern gaan afbreken: dat oogt rommelig (status half naast,
+   half onder de cijfers). Daarom laten we .acts daar als geheel een eigen, volle regel innemen —
+   de dagplanning/tijdlijn zelf (.tl-wrap e.d.) blijft buiten deze regel en mag gewoon horizontaal
+   scrollen zoals voorheen. */
+@media (max-width:860px){
+  .kpis .acts{flex-basis:100%;margin-left:0;padding-top:8px;margin-top:2px;border-top:1px solid var(--line)}
+  .acts-status:not(:empty) + .acts-buttons{padding-left:0;border-left:0}
+}
 .chip{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--sunk);color:var(--muted);white-space:nowrap}
 .chip.bad{background:var(--bad-soft);color:var(--bad)}
 .chip.warn{background:var(--warn-soft);color:var(--warn)}

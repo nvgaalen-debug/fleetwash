@@ -46,8 +46,9 @@ test("profiel schoonmaak gebouwen: kiezen, importeren, plannen, medewerker-app",
     return blocksOf(jobsOn(d).map(j => j.id)).filter(b => new Set(b.ids.map(id => where[id])).size > 1).length }, DAG);
   expect(split).toBe(0);
 
-  /* 5. Woorden op het scherm: ruimtes in plaats van voertuigen, code in plaats van kentekenplaat */
-  await expect(page.getByText("ruimtes gepland", { exact: false })).toBeVisible();
+  /* 5. Woorden op het scherm: ruimtes in plaats van voertuigen, code in plaats van kentekenplaat.
+     De KPI "afspraken gepland" blijft bewust hetzelfde woord in elke branche (zie js/04-weergave-beheer.js). */
+  await expect(page.getByText("afspraken gepland", { exact: false })).toBeVisible();
   await expect(page.getByText("schoonmaaktijd")).toBeVisible();
   await page.locator(`button.tl-who[data-wid="${await workerOf(page, DAG, await page.evaluate(() => D.jobs.find(j => j.plate === "GB-1.01").id))}"]`).click();
   await expect(page.locator(".objcode").first()).toBeVisible();

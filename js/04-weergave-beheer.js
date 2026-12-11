@@ -173,7 +173,7 @@ function viewWeek(){
         <span class="wk-bar"><i style="width:${u}%"></i></span>
         <span class="small">${esc([...new Set(stops)].slice(0,3).join(', '))}${new Set(stops).size>3?' …':''}</span>
         <span class="small muted">${fkm(s.km)} · ${fdur(s.trav)} rijden</span>${s.lateJobs.length||s.over>.5?'<span class="chip bad">let op</span>':''}</button></td>`}).join('')}</tr>`).join('');
-  return`<section class="panel kpis"><div class="kpi ${unT?'':'okk'}"><b>${pl} / ${tot}</b><span>${T.objLangMv} gepland deze week</span></div><div class="kpi ${unT?'bad':'okk'}"><b>${unT}</b><span>niet ingepland</span></div><div class="kpi"><b>${days.filter((d,i)=>st[i].jobs.length).length}</b><span>dagen met opdrachten</span></div>
+  return`<section class="panel kpis"><div class="kpi ${unT?'':'okk'}"><b>${pl} / ${tot}</b><span>afspraken gepland deze week</span></div><div class="kpi ${unT?'bad':'okk'}"><b>${unT}</b><span>niet ingepland</span></div><div class="kpi"><b>${days.filter((d,i)=>st[i].jobs.length).length}</b><span>dagen met opdrachten</span></div>
     <div class="acts"><span class="small muted">Klik op een dag of medewerker om de dagplanning te openen · pijltjestoetsen = vorige/volgende week</span></div></section>
     <section class="panel sec"><h2>${esc(weekLabel(S.date))}</h2><div class="tbl-wrap wk-wrap"><table class="wk"><thead><tr><th></th>${head}</tr></thead><tbody>${body||'<tr><td colspan="8" class="empty">Nog geen medewerkers</td></tr>'}</tbody></table></div></section>`;
 }
@@ -205,7 +205,7 @@ function viewPlanning(){
   const warn=late+over+rows.filter(w=>!avail(w,st.date)).length;
   const edited=P.edited?`<span class="chip acc">${I.edit} Handmatig aangepast</span>`:'';
   const kpis=`<section class="panel kpis">
-    <div class="kpi ${un.length?'':'okk'}"><b>${jobs.length-un.length} / ${jobs.length}</b><span>${T.objLangMv} gepland</span></div>
+    <div class="kpi ${un.length?'':'okk'}"><b>${jobs.length-un.length} / ${jobs.length}</b><span>afspraken gepland</span></div>
     <div class="kpi"><b>${fdur(tr)}</b><span>totale reistijd</span></div>
     <div class="kpi"><b>${fkm(km)}</b><span>gereden</span></div>
     <div class="kpi"><b>${fdur(sv)}</b><span>${T.werkTijd}</span></div>

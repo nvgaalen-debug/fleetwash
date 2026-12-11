@@ -20,8 +20,9 @@ test("profiel technische dienst: woorden, plannen, medewerker-app", async ({ pag
     return blocksOf(jobsOn(d).map(j => j.id)).filter(b => new Set(b.ids.map(id => where[id])).size > 1).length }, DAG);
   expect(split).toBe(0);
 
-  /* 3. Woorden in de lijst: klussen/ordernummer in plaats van auto's/kenteken, geen gele plaat */
-  await expect(page.getByText("apparaten gepland", { exact: false })).toBeVisible();
+  /* 3. Woorden in de lijst: klussen/ordernummer in plaats van auto's/kenteken, geen gele plaat.
+     De KPI "afspraken gepland" blijft bewust hetzelfde woord in elke branche (zie js/04-weergave-beheer.js). */
+  await expect(page.getByText("afspraken gepland", { exact: false })).toBeVisible();
   await page.locator(`button.tl-who`).first().click();
   await expect(page.locator(".objcode").first()).toBeVisible();
   await expect(page.locator(".plate")).toHaveCount(0);

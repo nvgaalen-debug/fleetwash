@@ -14,7 +14,10 @@ jobs:
   # Faalt een test, dan wordt er niet gedeployd. Rapport en schermopnamen staan bij de run onder 'Artifacts'.
   rooktest_job:
     if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.action != 'closed')
-    runs-on: ubuntu-latest
+    # Vastgezet op ubuntu-24.04 (in plaats van ubuntu-latest): Playwright installeert zijn browsers
+    # met een vaste lijst ondersteunde Ubuntu-versies, en "latest" loopt daar op een gegeven moment
+    # voor uit (zie "Browser installeren" die faalde met "does not support chromium on ubuntu26.04-x64").
+    runs-on: ubuntu-24.04
     name: Rooktest
     defaults:
       run:

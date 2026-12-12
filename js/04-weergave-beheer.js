@@ -20,7 +20,7 @@ const MENU_ITEMS={
   'act:logout':['Uitloggen','App-wachtwoord vergeten op deze computer'],
   'act:beheerlock':['Beheer vergrendelen','Verberg het Beheer-menu weer tot het wachtwoord opnieuw is ingevuld'],
   'facturatie':['Business Central interface','Gereedmeldingen per maand naar BC voor facturatie'],
-  'instellingen:api':['API koppelingen','Business Central testen en exporteren, rijtijden, adressen en AI']};
+  'instellingen:api':['API koppelingen','Business Central testen en exporteren, rijtijden, adressen, AI en e-mail']};
 /* Menu-teksten die van het profiel afhangen: bijgewerkt bij elke profielkeuze */
 function menuProfiel(){MENU_ITEMS['opdrachten'][1]=T.opdrachtenUitleg;MENU_ITEMS['instellingen:types']=[T.Types,T.TypesUitleg];if(typeof MENU_SHORT!=='undefined'&&MENU_SHORT['instellingen:types'])MENU_SHORT['instellingen:types']=T.Types}
 const MENU_SHORT={'opdrachten':'Overzicht','medewerkers':'Gegevens'};
@@ -648,6 +648,7 @@ function openVisit(wid,lid){
     ${cu.notes?`<div class="small" style="background:var(--sunk);padding:8px 10px;border-radius:6px;margin-bottom:10px"><b>Opmerkingen klant:</b> ${esc(cu.notes)}</div>`:''}
     ${cu.contact||cu.phone||cu.email||cu.login?`<p class="small" style="margin:0 0 10px">${[cu.contact,cu.phone,cu.email,cu.login?'toegang '+cu.login:''].filter(Boolean).map(esc).join(' · ')}</p>`:''}
     <ul class="vjobs">${rows}</ul>
+    ${emailCommHtml(p.jobs,date,m2t(p.arrive)+'–'+m2t(p.end),wid,lid)}
     <div class="dlg-foot"><button class="btn sm" data-act="editcus" data-id="${cu.id||''}">${I.edit} Klant</button><button class="btn sm" data-act="editloc" data-id="${l.id}">${I.edit} Locatie</button><button class="btn sm" data-act="msgs" data-wid="${w.id}" data-ref="${esc((cu.name||'')+(l.city?', '+l.city:'')+' \u00b7 '+p.jobs.map(id=>JOB[id].plate).join(', '))}">${I.chat} Bericht aan ${esc(w.name.split(' ')[0])}</button><span class="sp"></span><button type="button" class="btn" data-act="dlgx">Sluiten</button></div></div>`;
   $('#modal').hidden=false;
 }
@@ -860,7 +861,8 @@ function viewApi(){
     <p class="small" style="margin:0">${SERVER?'Werkt via de serverfunctie ai-advies van deze deployment, met je eigen API-sleutel. Bij een fout vraagt de app om het app-wachtwoord.':'In Claude werkt het AI-advies direct, zonder sleutel.'}</p>`)
   +box('app','Medewerker-app','Ritten publiceren, meldingen en berichten',SERVER?'<span class="chip ok">Actief</span>':'<span class="chip">Alleen op een gehoste versie</span>',`
     <p class="small" style="margin:0 0 10px">Ritten, gereedmeldingen en berichten worden bewaard in de serveropslag (Blob Storage). Elke medewerker heeft een persoonlijke link.</p>
-    <div class="row"><button class="btn sm" data-act="navto" data-to="medewerkers">Links van medewerkers</button></div>`);
+    <div class="row"><button class="btn sm" data-act="navto" data-to="medewerkers">Links van medewerkers</button></div>`)
+  +box('email','E-mail','Afspraakbevestigingen per e-mail',emailStatusChip(),emailBoxHtml());
 }
 function editType(id){
   const t=id?TYP[id]:{name:'',dur:30,skill:''};const used=id?D.jobs.filter(j=>j.type===id).length:0;

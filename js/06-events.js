@@ -52,6 +52,12 @@ function onClick(e){
     case'bcref':bcLoad(BCST.month).then(()=>{render();bcFetchState()});break;
     case'bcsend':bcSend(false);break;
     case'bctest':bcTest();break;
+    case'emailsave':emailSettingsSave();break;
+    case'emailtplsave':emailTemplateSave();break;
+    case'emailtest':emailTest();break;
+    case'emailpreview':emailPreview(el.dataset.ids.split(','),el.dataset.date,el.dataset.time);break;
+    case'emailpreviewx':emailPreviewClose();break;
+    case'emailsend':emailSend(el.dataset.ids.split(','),el.dataset.date,el.dataset.time,el.dataset.wid,el.dataset.loc);break;
     case'bcsendok':closeForm();bcSend(true);break;
     case'bccsv':bcExport('csv');break;case'bcjson':bcExport('json');break;
     case'rawbackup':{copyText(JSON.stringify(D),'Back-up gekopieerd. Plak hem in een tekstbestand en bewaar dat.');break}

@@ -54,6 +54,9 @@ function onClick(e){
     case'bctest':bcTest();break;
     case'emailsave':emailSettingsSave();break;
     case'emailtplsave':emailTemplateSave();break;
+    case'emailtplpreview':emailTemplatePreview();break;
+    case'emailsubtab':EMAIL_SUBTAB=el.dataset.v;render();break;
+    case'emailinfo':{const b=$('#email_info');if(b)b.hidden=!b.hidden;break}
     case'emailtest':emailTest();break;
     case'emailpreview':emailPreview(el.dataset.ids.split(','),el.dataset.date,el.dataset.time);break;
     case'emailpreviewx':emailPreviewClose();break;

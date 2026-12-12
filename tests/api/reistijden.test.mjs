@@ -88,3 +88,17 @@ test("elke aanroep aan ORS krijgt een eigen timeout (AbortSignal)", async () => 
   await handler(req());
   assert.ok(calls[0].opts.signal, "fetch naar ORS moet een signal (timeout) meekrijgen");
 });
+
+test("roept het huidige HeiGIT-adres aan, niet het per 28-09-2026 uitgezette api.openrouteservice.org", async () => {
+  mockFetch([{ status: 200, body: { durations: [[600]], distances: [[10]] } }]);
+  await handler(req());
+  assert.equal(calls[0].url, "https://api.heigit.org/openrouteservice/v2/matrix/driving-car");
+});
+
+test("410 (oud, uitgezet adres): geen zinloze herhaling, duidelijke foutmelding", async () => {
+  mockFetch([{ status: 410, body: { error: "Gone" } }, { status: 200, body: {} }]);
+  const r = await handler(req());
+  assert.equal(r.status, 502);
+  assert.equal(calls.length, 1, "een 410 is geen tijdelijke fout en wordt niet herhaald");
+  assert.match(r.jsonBody.error, /Gone/);
+});

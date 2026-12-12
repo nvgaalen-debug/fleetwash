@@ -24,7 +24,9 @@ const RETRYABLE = new Set([429, 500, 502, 503, 504]); // tijdelijke fouten; een 
 const wait = (ms) => new Promise((res) => setTimeout(res, ms));
 
 async function callORS(body, key) {
-  const r = await fetch("https://api.openrouteservice.org/v2/matrix/driving-car", {
+  // Let op: api.openrouteservice.org is per 28-09-2026 definitief uitgezet (migratie naar HeiGIT);
+  // zie https://ask.openrouteservice.org/t/deprecating-api-openrouteservice-org-in-favour-of-api-heigit-org/7912
+  const r = await fetch("https://api.heigit.org/openrouteservice/v2/matrix/driving-car", {
     method: "POST",
     headers: { Authorization: key, "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify(body),

@@ -98,7 +98,14 @@ function emailBoxHtml(){
     </div>
     <button type="button" class="iconbtn" data-act="emailinfo" title="Uitleg over de twee providers" aria-label="Uitleg over de twee providers">${I.info}</button>
   </div>
-  <div id="email_info" class="panel sec small" style="margin:0 0 14px;padding:10px 12px" hidden>Verstuurt afspraakbevestigingen via Microsoft Graph (voor een klant met Microsoft 365) of via gewone SMTP-gegevens (voor elke andere mailprovider). Welke van de twee gebruikt wordt, en de bijbehorende wachtwoorden/sleutels, staan als omgevingsvariabele in Azure (<code>EMAIL_PROVIDER=graph</code> of <code>smtp</code>, zie de serverfunctie voor de rest) — niet hier, want die komen nooit in de browser.</div>`;
+  <div id="email_info" class="panel sec small" style="margin:0 0 14px;padding:10px 12px" hidden>
+    <p style="margin:0 0 6px">E-mailbevestigingen kunnen op twee manieren verstuurd worden. Welke van de twee gebruikt wordt, kies je zelf — niet hier in de app, maar bij de technische inrichting in Azure:</p>
+    <ul style="margin:0 0 8px;padding-left:18px">
+      <li><b>Microsoft Graph</b> — als <i>jouw organisatie</i> zelf met Microsoft 365 werkt (Outlook/Exchange Online).</li>
+      <li><b>SMTP</b> — voor elke andere situatie, bijvoorbeeld een eigen mailserver of een andere mailprovider.</li>
+    </ul>
+    <p style="margin:0">Dit wordt ingesteld via de omgevingsvariabele <code>EMAIL_PROVIDER</code> (waarde <code>graph</code> of <code>smtp</code>) op de Azure-functie, samen met de bijbehorende wachtwoorden en sleutels. Dat gebeurt bewust niet hier: die gegevens zijn gevoelig en mogen nooit in de browser terechtkomen. Vraag dit na bij wie de app technisch beheert.</p>
+  </div>`;
   const hasLogo=!!es.hasLogo;
   const instellingenTab=`${t?`<p class="small" style="margin:0 0 10px">${t.ok?`Testmail verstuurd via ${esc(provLabel||'de ingestelde provider')} ${esc(when(t.at))}`:`<span style="color:var(--bad)">${esc(t.error||'')}</span> <span class="muted">(${esc(when(t.at))})</span>`}</p>`:''}
     <h3 style="margin:0 0 6px;font-size:15px">Logo (optioneel)</h3>

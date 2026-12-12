@@ -66,7 +66,7 @@ const server = http.createServer(async (req, res) => {
 
     if (p.startsWith("/api/")) {
       /* Verlopen sessie nabootsen zoals Azure: 302 naar de Microsoft-inlog (ander domein) */
-      const anon = ["mijn-planning", "melding", "berichten", "foto"];
+      const anon = ["mijn-planning", "melding", "berichten", "foto", "logo"];
       const name = p.slice(5).split("/")[0];
       if (sessionExpired && !anon.includes(name)) { res.writeHead(302, { location: "https://login.microsoftonline.com/test" }); return res.end(); }
       const route = ROUTES.find(r => r.route === name);

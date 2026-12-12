@@ -13,19 +13,62 @@
    - één sjabloon ("Afspraakbevestiging"), als HTML met tokens die bij het versturen worden
      ingevuld (eenvoudige opmaak zoals <b>, <br>, <p>, <a href="..."> werkt); de ingevulde
      waarden worden daarbij ge-escaped, zodat een klantnaam met bijv. een "&" de opmaak niet kapot
-     maakt; een platte-tekstversie wordt automatisch afgeleid door de HTML-tags te strippen;
+     maakt; een platte-tekstversie wordt automatisch afgeleid door de HTML-tags te strippen; het
+     standaardsjabloon is al opgemaakt in de huisstijl (accentkleur van het actieve profiel) en
+     heeft plek voor een optioneel logo (geüpload bij Instellingen, via /api/logo);
    - handmatig één bevestiging versturen vanuit de opdrachtdetails (openVisit()), met een voorbeeld
-     vooraf en de laatste verzendstatus per bezoek.
+     vooraf en de laatste verzendstatus per bezoek;
+   - of meteen bij het aanmaken van een nieuwe afspraak (editJob()): optioneel e-mailadres
+     invullen, dan wordt na het opslaan automatisch een bevestiging gestuurd (emailConfirmNewJob).
    Bulkverzending, automatische herinneringen en wijzigings-/annuleringsberichten zijn latere fasen
    en gebruiken dezelfde serverfunctie en hetzelfde sjabloon-mechanisme. */
+// Accentkleur van het actieve profiel (css/app.css, data-profiel/data-theme), zodat de standaard
+// e-mail in de huisstijl van déze deployment meekomt zonder dat per profiel iets hardcoded hoeft
+// te worden. Val terug op de Wasroute-kleur als er (bijv. in een testomgeving) niets te lezen is.
+function emailAccent(){
+  try{const v=getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();if(v)return v}catch(e){}
+  return'#0a6a88';
+}
+// Voorbeeldgegevens voor de testmail en de sjabloon-preview (geen echte afspraak nodig).
+function emailSampleData(klant,email){
+  return{klant,email,adres:'Teststraat 1, 1234 AB Teststad',
+    datum:fdate(todayIso(),{weekday:'long',day:'numeric',month:'long',year:'numeric'}),tijd:'10:00–11:00',bedrijf:T.appNaam||'',accent:emailAccent(),logo:emailLogoHtml()};
+}
+// Logo (optioneel, geüpload bij Beheer > API koppelingen > E-mail, opgeslagen via /api/logo in
+// Blob Storage): de afbeelding zelf staat niet in D (dat zou elke planner-browser log opblazen),
+// alleen een vlag + tijdstip zodat de URL met een cache-buster kan worden opgebouwd. {logo} in het
+// sjabloon wordt dit kant-en-klare, al-escapete <img>-fragment (of niets als er geen logo is) —
+// zie de uitzondering voor 'logo' in emailSubstHtml hieronder.
+function emailLogoUrl(){return(typeof location!=='undefined'?location.origin:'')+'/api/logo'+((D.settings.email||{}).logoAt?'?v='+D.settings.email.logoAt:'')}
+function emailLogoHtml(){
+  if(!(D.settings.email&&D.settings.email.hasLogo))return'';
+  return`<img src="${esc(emailLogoUrl())}" alt="" height="32" style="vertical-align:middle;margin-right:10px;border:0;display:inline-block">`;
+}
 const EMAIL_DEFAULT_TPL={subject:'Bevestiging afspraak {datum}',
-  body:'<p>Beste {klant},</p><p>Hierbij bevestigen wij uw afspraak op <b>{datum}</b> rond <b>{tijd}</b> op {adres}.</p><p>Met vriendelijke groet,<br>{bedrijf}</p>'};
+  body:`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1a1a1a">
+<tr><td style="background:{accent};color:#ffffff;padding:18px 24px;border-radius:8px 8px 0 0;font-size:17px;font-weight:bold">{logo}{bedrijf}</td></tr>
+<tr><td style="border:1px solid #e3e3e3;border-top:none;border-radius:0 0 8px 8px;padding:24px">
+<p style="margin:0 0 16px">Beste {klant},</p>
+<p style="margin:0 0 18px">Hierbij bevestigen wij uw afspraak:</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f7f8;border-radius:6px;margin:0 0 20px">
+<tr><td style="padding:16px 18px;line-height:1.6">
+<b>Datum:</b> {datum}<br>
+<b>Tijd:</b> rond {tijd}<br>
+<b>Adres:</b> {adres}
+</td></tr>
+</table>
+<p style="margin:0 0 20px">Heeft u vragen of wilt u de afspraak wijzigen? Neem dan gerust contact met ons op.</p>
+<p style="margin:0">Met vriendelijke groet,<br>{bedrijf}</p>
+</td></tr>
+</table>`};
 function emailTpl(){return(D.emailTemplates&&D.emailTemplates.confirmation)||EMAIL_DEFAULT_TPL}
 // Voor platte tekst (onderwerp e.d.): token vervangen door de rauwe waarde.
 function emailSubst(s,data){return String(s||'').replace(/\{(\w+)\}/g,(m,k)=>data[k]!=null&&data[k]!==''?String(data[k]):m)}
 // Voor het HTML-sjabloon: de sjabloontekst zelf blijft intacte HTML, maar elke ingevulde waarde
 // wordt ge-escaped, zodat klantgegevens de opmaak niet kunnen breken of ongewenste HTML inbrengen.
-function emailSubstHtml(s,data){return String(s||'').replace(/\{(\w+)\}/g,(m,k)=>data[k]!=null&&data[k]!==''?esc(String(data[k])):m)}
+// Uitzondering: {logo} is al kant-en-klare (en al veilige) HTML die we zelf opbouwden — dat token
+// wordt altijd vervangen (ook door niets, als er geen logo is), in plaats van nogmaals te escapen.
+function emailSubstHtml(s,data){return String(s||'').replace(/\{(\w+)\}/g,(m,k)=>k==='logo'?String(data.logo||''):(data[k]!=null&&data[k]!==''?esc(String(data[k])):m))}
 // Beste-poging platte-tekstversie van het HTML-sjabloon, als fallback voor mailclients zonder HTML.
 function emailHtmlToText(html){return String(html||'').replace(/<br\s*\/?>/gi,'\n').replace(/<\/p>/gi,'\n\n').replace(/<[^>]+>/g,'').replace(/&nbsp;/gi,' ').replace(/&amp;/gi,'&').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/\n{3,}/g,'\n\n').trim()}
 function emailKey(ids){return ids.slice().sort().join(',')}
@@ -34,7 +77,7 @@ function emailLogAdd(rec){D.emailLog=(D.emailLog||[]).filter(x=>x.id!==rec.id).c
 function emailDataFor(ids,date,timeLabel){
   const j0=JOB[ids[0]];if(!j0)return null;const l=LOC[j0.locationId]||{};const cu=CUS[l.customerId]||{};
   return{klant:cu.name||'',email:cu.email||'',adres:[l.address,[l.postcode,l.city].filter(Boolean).join(' ')].filter(Boolean).join(', '),
-    datum:fdate(date,{weekday:'long',day:'numeric',month:'long',year:'numeric'}),tijd:timeLabel||'',bedrijf:(typeof T!=='undefined'&&T.appNaam)||''};
+    datum:fdate(date,{weekday:'long',day:'numeric',month:'long',year:'numeric'}),tijd:timeLabel||'',bedrijf:(typeof T!=='undefined'&&T.appNaam)||'',accent:emailAccent(),logo:emailLogoHtml()};
 }
 /* ---- Beheer > API koppelingen > E-mail: instellingen, sjabloon, testmail ---- */
 function emailStatusChip(){
@@ -56,7 +99,15 @@ function emailBoxHtml(){
     <button type="button" class="iconbtn" data-act="emailinfo" title="Uitleg over de twee providers" aria-label="Uitleg over de twee providers">${I.info}</button>
   </div>
   <div id="email_info" class="panel sec small" style="margin:0 0 14px;padding:10px 12px" hidden>Verstuurt afspraakbevestigingen via Microsoft Graph (voor een klant met Microsoft 365) of via gewone SMTP-gegevens (voor elke andere mailprovider). Welke van de twee gebruikt wordt, en de bijbehorende wachtwoorden/sleutels, staan als omgevingsvariabele in Azure (<code>EMAIL_PROVIDER=graph</code> of <code>smtp</code>, zie de serverfunctie voor de rest) — niet hier, want die komen nooit in de browser.</div>`;
+  const hasLogo=!!es.hasLogo;
   const instellingenTab=`${t?`<p class="small" style="margin:0 0 10px">${t.ok?`Testmail verstuurd via ${esc(provLabel||'de ingestelde provider')} ${esc(when(t.at))}`:`<span style="color:var(--bad)">${esc(t.error||'')}</span> <span class="muted">(${esc(when(t.at))})</span>`}</p>`:''}
+    <h3 style="margin:0 0 6px;font-size:15px">Logo (optioneel)</h3>
+    <p class="hint" style="margin:0 0 8px">Komt bovenaan de e-mail te staan, naast de bedrijfsnaam. PNG of JPEG, bij voorkeur met een transparante achtergrond.</p>
+    <div class="row" style="align-items:center;gap:12px;margin-bottom:16px">
+      ${hasLogo?`<img src="${esc(emailLogoUrl())}" alt="" style="height:36px;max-width:160px;object-fit:contain;border:1px solid var(--line);border-radius:6px;background:#fff;padding:4px">`:'<span class="muted small">Geen logo ingesteld</span>'}
+      <button type="button" class="btn sm" data-act="emaillogoupload"${SERVER?'':' disabled title="Werkt op een gehoste versie van deze app"'}>${hasLogo?'Ander logo uploaden':'Logo uploaden'}</button>
+      ${hasLogo?'<button type="button" class="btn sm ghost" data-act="emaillogoremove">Verwijderen</button>':''}
+    </div>
     <div class="settings">
       <label class="fld"><span>Afzenderadres (alleen bij SMTP)</span><input id="email_from" value="${esc(es.from||'')}" placeholder="bijv. planning@jouwdomein.nl"><small class="muted">Bij Microsoft Graph wordt altijd de postbus uit GRAPH_SENDER gebruikt; dit veld heeft dan geen effect.</small></label>
       <label class="fld"><span>Afzendernaam</span><input id="email_fromName" value="${esc(es.fromName||'')}" placeholder="bijv. ${esc(T.appNaam||'Planning')}"></label>
@@ -67,7 +118,7 @@ function emailBoxHtml(){
     <div class="row" style="align-items:center"><input id="email_testto" type="email" class="mini" placeholder="jouw@adres.nl" style="min-width:220px">
       <button class="btn sm" data-act="emailtest"${SERVER?'':' disabled title="Werkt op een gehoste versie van deze app"'}>${I.send} Testmail versturen</button></div>`;
   const sjablonenTab=`<h3 style="margin:0 0 6px;font-size:15px">Afspraakbevestiging</h3>
-    <p class="hint" style="margin:0 0 8px">Tokens die worden ingevuld: <code>{klant}</code> <code>{datum}</code> <code>{tijd}</code> <code>{adres}</code> <code>{bedrijf}</code>. Het bericht is HTML — eenvoudige opmaak zoals <code>&lt;b&gt;</code>, <code>&lt;br&gt;</code>, <code>&lt;p&gt;</code> en <code>&lt;a href="..."&gt;</code> werkt.</p>
+    <p class="hint" style="margin:0 0 8px">Tokens die worden ingevuld: <code>{klant}</code> <code>{datum}</code> <code>{tijd}</code> <code>{adres}</code> <code>{bedrijf}</code> <code>{logo}</code>. Het bericht is HTML — eenvoudige opmaak zoals <code>&lt;b&gt;</code>, <code>&lt;br&gt;</code>, <code>&lt;p&gt;</code> en <code>&lt;a href="..."&gt;</code> werkt. <code>{logo}</code> wordt het logo-plaatje (of niets, als er geen logo is ingesteld bij Instellingen) — zelf geen tags omheen zetten.</p>
     <div class="settings">
       <label class="fld wide"><span>Onderwerp</span><input id="email_tpl_subject" value="${esc(tpl.subject)}"></label>
       <label class="fld wide"><span>Bericht (HTML)</span><textarea id="email_tpl_body" rows="8" style="font-family:monospace">${esc(tpl.body)}</textarea></label>
@@ -77,8 +128,42 @@ function emailBoxHtml(){
 }
 function emailSettingsSave(){
   const v=id=>{const e=$(id);return e?e.value.trim():''};
-  D.settings.email={from:v('#email_from'),fromName:v('#email_fromName'),replyTo:v('#email_replyTo')};
+  // hasLogo/logoAt horen hier ook bij, maar staan niet in dit formulier (zie emailLogoUpload/
+  // emailLogoRemove) — met Object.assign blijven ze overeind bij het opslaan van de overige velden.
+  D.settings.email=Object.assign({},D.settings.email,{from:v('#email_from'),fromName:v('#email_fromName'),replyTo:v('#email_replyTo')});
   save();render();toast('E-mailinstellingen opgeslagen.');
+}
+// Een logo wordt verkleind naar hoogte maxH en als PNG (dus met transparantie) geüpload naar
+// /api/logo (Blob Storage) — zie api/src/functions/planning.mjs. Dezelfde canvas-aanpak als
+// fotoVerkleind() in medewerker.html, maar als PNG in plaats van JPEG.
+function emailLogoResize(file,maxH){
+  return new Promise((ok,nee)=>{
+    const url=URL.createObjectURL(file),img=new Image();
+    img.onload=()=>{try{const s=Math.min(1,maxH/img.height);const c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*s));c.height=Math.max(1,Math.round(img.height*s));c.getContext('2d').drawImage(img,0,0,c.width,c.height);ok(c.toDataURL('image/png'))}catch(e){nee(e)}finally{URL.revokeObjectURL(url)}};
+    img.onerror=()=>{URL.revokeObjectURL(url);nee(new Error('Dit lijkt geen afbeelding te zijn.'))};
+    img.src=url;
+  });
+}
+function emailLogoUpload(){
+  const inp=document.createElement('input');inp.type='file';inp.accept='image/png,image/jpeg';
+  inp.onchange=async()=>{
+    const f=inp.files&&inp.files[0];if(!f)return;
+    try{
+      toast('Logo wordt verwerkt…');
+      const data=await emailLogoResize(f,160);
+      await withPw(()=>api('/api/logo',{method:'POST',body:JSON.stringify({image:data})}));
+      D.settings.email=Object.assign({},D.settings.email,{hasLogo:true,logoAt:Date.now()});
+      save();render();toast('Logo opgeslagen.');
+    }catch(e){toast('Logo opslaan mislukt: '+apiErr(e))}
+  };
+  inp.click();
+}
+async function emailLogoRemove(){
+  try{
+    await withPw(()=>api('/api/logo',{method:'POST',body:JSON.stringify({action:'wis'})}));
+    D.settings.email=Object.assign({},D.settings.email,{hasLogo:false});delete D.settings.email.logoAt;
+    save();render();toast('Logo verwijderd.');
+  }catch(e){toast('Verwijderen mislukt: '+apiErr(e))}
 }
 function emailTemplateSave(){
   const subject=($('#email_tpl_subject')||{}).value,body=($('#email_tpl_body')||{}).value;
@@ -93,7 +178,7 @@ async function emailSendRaw(to,subject,html,text){
 async function emailTest(){
   const to=($('#email_testto')||{}).value;
   if(!to||!/.+@.+\..+/.test(to))return toast('Vul een geldig e-mailadres in om de testmail naartoe te sturen.');
-  const data={klant:'Test',email:to,adres:'Teststraat 1, 1234 AB Teststad',datum:fdate(todayIso(),{weekday:'long',day:'numeric',month:'long',year:'numeric'}),tijd:'10:00–11:00',bedrijf:T.appNaam||''};
+  const data=emailSampleData('Test',to);
   const tpl=emailTpl(),subject='[Test] '+emailSubst(tpl.subject,data),html=emailSubstHtml(tpl.body,data),text=emailHtmlToText(html);
   try{
     const r=await emailSendRaw(to,subject,html,text);
@@ -141,19 +226,17 @@ function emailPreview(ids,date,timeLabel){
 }
 function emailTemplatePreview(){
   const subjectRaw=($('#email_tpl_subject')||{}).value||'',bodyRaw=($('#email_tpl_body')||{}).value||'';
-  const data={klant:'J. Jansen',email:'test@voorbeeld.nl',adres:'Teststraat 1, 1234 AB Teststad',
-    datum:fdate(todayIso(),{weekday:'long',day:'numeric',month:'long',year:'numeric'}),tijd:'10:00–11:00',bedrijf:T.appNaam||''};
+  const data=emailSampleData('J. Jansen','test@voorbeeld.nl');
   emailShowPreview(emailSubst(subjectRaw,data),emailSubstHtml(bodyRaw,data));
 }
 function emailPreviewClose(){
   if(EMAIL_PREV_MODAL){$('#modal').innerHTML=EMAIL_PREV_MODAL;$('#modal').hidden=false;EMAIL_PREV_MODAL=null}
   else closeForm();
 }
-async function emailSend(ids,date,timeLabel,wid,lid){
-  const input=$('#comm_to'),to=(input?input.value:'').trim();
-  if(!to)return toast('Vul een e-mailadres in.');
-  if(!/.+@.+\..+/.test(to))return toast('Dat lijkt geen geldig e-mailadres.');
-  const data=emailDataFor(ids,date,timeLabel);if(!data)return;
+// Gedeeld door emailSend (per bestaande afspraak, vanuit Opdrachtdetails) en emailConfirmNewJob
+// (meteen bij het aanmaken van een nieuwe afspraak): sjabloon invullen, versturen en loggen.
+async function emailBuildAndSend(ids,date,timeLabel,to){
+  const data=emailDataFor(ids,date,timeLabel);if(!data)return null;
   const tpl=emailTpl(),subject=emailSubst(tpl.subject,data),html=emailSubstHtml(tpl.body,data),text=emailHtmlToText(html);
   const rec={id:uid('em'),jobKey:emailKey(ids),jobIds:ids,date,to,type:'confirmation',subject,sentAt:Date.now()};
   try{
@@ -161,6 +244,21 @@ async function emailSend(ids,date,timeLabel,wid,lid){
     rec.status=r.status==='Sent'?'sent':'failed';rec.error=r.status==='Sent'?'':(r.error||'Onbekende fout');
   }catch(e){rec.status='failed';rec.error=apiErr(e)}
   emailLogAdd(rec);
+  return rec;
+}
+async function emailSend(ids,date,timeLabel,wid,lid){
+  const input=$('#comm_to'),to=(input?input.value:'').trim();
+  if(!to)return toast('Vul een e-mailadres in.');
+  if(!/.+@.+\..+/.test(to))return toast('Dat lijkt geen geldig e-mailadres.');
+  const rec=await emailBuildAndSend(ids,date,timeLabel,to);if(!rec)return;
   toast(rec.status==='sent'?'Bevestiging verstuurd naar '+to+'.':'Versturen mislukt: '+rec.error);
   if(wid&&lid)openVisit(wid,lid);else render();
+}
+/* ---- Meteen bij het aanmaken van een nieuwe afspraak (editJob() in 04-weergave-beheer.js) ---- */
+async function emailConfirmNewJob(jobId,date,to){
+  const nj=JOB[jobId];if(!nj)return;
+  const info=jobPlanInfo(nj);
+  const timeLabel=info.start!=null?m2t(info.start)+'–'+m2t(info.start+jobDur(nj)):'';
+  const rec=await emailBuildAndSend([jobId],date,timeLabel,to);if(!rec)return;
+  toast(rec.status==='sent'?'Bevestiging verstuurd naar '+to+'.':'Afspraak opgeslagen, maar bevestiging versturen is mislukt: '+rec.error);
 }

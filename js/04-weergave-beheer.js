@@ -397,29 +397,37 @@ function jobsTable(){
   return`${list.length?`<div class="tbl-wrap"><table><thead><tr><th>${T.Id}</th><th>Klant · locatie</th><th>Datum</th><th>Venster</th><th>Type</th><th>Duur</th><th>Prioriteit</th><th>Planning</th><th></th></tr></thead><tbody>${rowsH}</tbody></table></div>`:`<p class="empty">${q?`Geen opdrachten gevonden voor "${esc(q)}".`:'Geen opdrachten voor deze selectie.'}</p>`}
   <p class="hint">${list.length} opdracht(en)${q?' gevonden over alle datums':''}. Na een wijziging in opdrachten plant de app die dag opnieuw automatisch; handmatig vastgezette bezoeken blijven bij dezelfde medewerker.</p>`;
 }
-function jobFields(){
-  return[{k:'plate',label:T.Id,req:1,ph:T.idPh},{k:'vehicle',label:T.objVeld,ph:T.objVeldPh},
+function jobFields(isNew){
+  const f=[{k:'plate',label:T.Id,req:1,ph:T.idPh},{k:'vehicle',label:T.objVeld,ph:T.objVeldPh},
     {k:'locationId',label:'Klant en locatie',type:'combo',req:1,ph:'Zoek op klant, plaats, postcode of adres',options:D.locations.map(l=>{const c=CUS[l.customerId]||{};const sub=[l.name,l.address,[l.postcode,l.city].filter(Boolean).join(' ')].filter(Boolean).join(' · ');return{v:l.id,label:locLabel(l),title:c.name||'?',sub,hay:normTxt([c.name,l.name,l.address,l.postcode,String(l.postcode||'').replace(/\s/g,''),l.city,c.contact].join(' '))}}).sort((a,b)=>a.title.localeCompare(b.title))},
     {k:'date',label:'Gewenste datum',type:'date',req:1},{k:'type',label:T.TypeVeld,type:'select',options:D.types.map(t=>[t.id,`${t.name} (${t.dur} min)`])},
     {k:'from',label:'Vanaf (optioneel)',type:'time'},{k:'to',label:'Uiterlijk gereed (optioneel)',type:'time'},
     {k:'duration',label:'Afwijkende duur (min)',type:'number',ph:'standaard per type'},{k:'priority',label:'Prioriteit',type:'select',options:[[1,'Laag'],[2,'Normaal'],[3,'Hoog']]},
     {k:'notes',label:'Opmerking',wide:1}];
+  // Alleen bij het aanmaken van een nieuwe afspraak: meteen een bevestiging kunnen versturen.
+  // Bij een bestaande opdracht kan dat al via Klantcommunicatie in Opdrachtdetails.
+  if(isNew)f.push({k:'_emailTo',label:'Bevestiging per e-mail (optioneel)',type:'email',wide:1,ph:'bijv. klant@email.nl — leeg laten voor geen bevestiging'});
+  return f;
 }
 let JOB_TERUG=null;   // opent het opdrachtformulier opnieuw, met bewaarde invoer
 function editJob(id,preset,concept){
   if(!D.locations.length&&!concept){toast('Voeg eerst een klant met locatie toe.');S.tab='klanten';render();return}
   const pl=preset&&preset._place,j=id?JOB[id]:{plate:'',vehicle:'',locationId:(preset&&preset.locationId)||(D.locations[0]&&D.locations[0].id)||'',date:S.date,type:D.types[0]?.id,from:(preset&&preset.from)||'',to:'',duration:'',priority:2,notes:''};
+  if(!id)j._emailTo=(CUS[(LOC[j.locationId]||{}).customerId]||{}).email||'';
   JOB_TERUG=c=>editJob(id,preset,c);
   const old=id?j.date:null;
   /* Vastzetting zichtbaar maken en kunnen opheffen */
   const pinP=id?D.plans[j.date]:null,pinW=pinP&&pinP.pinned&&pinP.pinned[id]&&WRK[pinP.pinned[id]];
   const pinTxt=pinW?` Vastgezet bij ${pinW.name}. Heffen op maakt de tijd vrij voor automatisch plannen en het AI-voorstel.`:'';
-  openForm({title:id?'Opdracht '+j.plate:pl&&WRK[pl.wid]?'Nieuwe afspraak voor '+WRK[pl.wid].name:'Nieuwe opdracht',extra:pinW?`<button type="button" class="btn" data-act="unpinjob" data-id="${id}">Vastzetting opheffen</button>`:'',note:id?jobPlanNote(j)+pinTxt:pl&&WRK[pl.wid]?`Wordt ingepland bij ${WRK[pl.wid].name}${pl.at!=null?' rond '+m2t(pl.at):' op de beste plek in de rit'}${pl.at!=null?' en vastgezet':''}. Pas het tijdvak aan als de klant een andere tijd wil.`:'',fields:jobFields(),values:concept?Object.assign({},j,concept):j,
+  openForm({title:id?'Opdracht '+j.plate:pl&&WRK[pl.wid]?'Nieuwe afspraak voor '+WRK[pl.wid].name:'Nieuwe opdracht',extra:pinW?`<button type="button" class="btn" data-act="unpinjob" data-id="${id}">Vastzetting opheffen</button>`:'',note:id?jobPlanNote(j)+pinTxt:pl&&WRK[pl.wid]?`Wordt ingepland bij ${WRK[pl.wid].name}${pl.at!=null?' rond '+m2t(pl.at):' op de beste plek in de rit'}${pl.at!=null?' en vastgezet':''}. Pas het tijdvak aan als de klant een andere tijd wil.`:'',fields:jobFields(!id),values:concept?Object.assign({},j,concept):j,
     onSave:v=>{if(v.from&&v.to&&t2m(v.to)<=t2m(v.from))return'"Uiterlijk gereed" moet later zijn dan "Vanaf".';
+      const emailTo=(v._emailTo||'').trim();delete v._emailTo;
+      if(emailTo&&!/.+@.+\..+/.test(emailTo))return'Dat e-mailadres voor de bevestiging lijkt niet te kloppen.';
+      const emailNote=emailTo&&!SERVER?' E-mail versturen werkt alleen op een gehoste versie.':'';
       if(id){Object.assign(j,v);replan([v.date,old]);toast('Opdracht opgeslagen, planning herberekend.');return}
       const nj={id:uid('j'),...v};D.jobs.push(nj);index();
-      if(pl&&WRK[pl.wid]){if(t2m(v.from)!=null)pl.at=t2m(v.from);if(!hasPlan(v.date)&&jobsOn(v.date).length>1)autoPlan(v.date);const nm=placeNewJob(nj,pl);replan([v.date]);const st=jobPlanInfo(nj);toast(`Afspraak ${nj.plate} ingepland bij ${nm}${st.start!=null?' om '+m2t(st.start):''}${pl.at!=null?' en vastgezet':''}${st.st==='late'?'. Let op: valt buiten het tijdvak of de werktijd':''}.`);return}
-      replan([v.date]);toast('Opdracht toegevoegd en ingepland.')},
+      if(pl&&WRK[pl.wid]){if(t2m(v.from)!=null)pl.at=t2m(v.from);if(!hasPlan(v.date)&&jobsOn(v.date).length>1)autoPlan(v.date);const nm=placeNewJob(nj,pl);replan([v.date]);const st=jobPlanInfo(nj);toast(`Afspraak ${nj.plate} ingepland bij ${nm}${st.start!=null?' om '+m2t(st.start):''}${pl.at!=null?' en vastgezet':''}${st.st==='late'?'. Let op: valt buiten het tijdvak of de werktijd':''}.`+emailNote);if(emailTo&&SERVER)emailConfirmNewJob(nj.id,v.date,emailTo);return}
+      replan([v.date]);toast('Opdracht toegevoegd en ingepland.'+emailNote);if(emailTo&&SERVER)emailConfirmNewJob(nj.id,v.date,emailTo)},
     onDelete:id?()=>{D.jobs=D.jobs.filter(x=>x.id!==id);replan([old]);toast('Opdracht verwijderd.')}:null});
 }
 /* Een gearchiveerde dag is een afgesloten record (zie archiefHtml()/archiveerDag()): die wordt hier
@@ -733,7 +741,7 @@ function editCus(id){
 /* Vanuit het opdrachtformulier een nieuwe klant of locatie maken; daarna keert de invoer terug */
 function nieuweKlantVanOpdracht(k){
   const back=JOB_TERUG;if(!back)return;
-  const concept=formDraft(jobFields());
+  const concept=formDraft(jobFields(!!$('#f__emailTo')));
   NEW_CUS_BACK=locId=>back(Object.assign({},concept,locId?{locationId:locId}:{}));
   editCus(null);
 }

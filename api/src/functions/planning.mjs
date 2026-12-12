@@ -7,6 +7,7 @@
 //   status/<datum>/<jobId>   -> { st: "done"|"issue", at, reason, note, wid, name }
 //   msg/<wid>/<id>           -> bericht { id, wid, from: "planner"|"worker", text, urgent, date, ref, at, readAt, name }
 //   pod/<datum>/<jobId>/...  -> foto's die een medewerker bij een klus uploadde
+//   branding/logo             -> bedrijfslogo voor in de e-mailbevestiging (zie /api/logo)
 //
 // Endpoints:
 //   POST /api/publiceer      planner: ritten en links opslaan          (APP_PASSWORD)
@@ -24,6 +25,8 @@
 //                             Beheer-menu verbergt voor planners die het niet kennen)
 //   POST /api/opschonen      planner: alle medewerker-app-data wissen (token/route/status/msg/pod)
 //                             (APP_PASSWORD) — gebruikt bij back-up terugzetten/voorbeelddata herstellen
+//   POST /api/logo            planner: bedrijfslogo uploaden (of { action: "wis" })      (APP_PASSWORD)
+//   GET  /api/logo             iedereen: logo-afbeelding ophalen (publiek, voor in e-mails)
 
 import { app } from "@azure/functions";
 import { getStore } from "../lib/store.mjs";
@@ -222,6 +225,33 @@ async function handler(req) {
       return json({ error: "Alleen GET of POST." }, 405);
     }
 
+    // ---- bedrijfslogo voor in de e-mailbevestiging ----
+    // POST: planner uploadt { image: "data:image/png;base64,..." of image/jpeg }       (APP_PASSWORD)
+    //       { action: "wis" } verwijdert het logo weer                                 (APP_PASSWORD)
+    // GET:  publiek en ongeauthenticeerd — een e-mailclient laadt afbeeldingen zonder wachtwoord
+    if (path.endsWith("/logo")) {
+      if (req.method === "POST") {
+        if (!plannerOk(req)) return json({ error: "Wachtwoord klopt niet." }, 401);
+        const b = await req.json();
+        if (b.action === "wis") {
+          await store.delete("branding/logo");
+          return json({ ok: true });
+        }
+        const m = /^data:(image\/png|image\/jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(String(b.image || ""));
+        if (!m) return json({ error: "Alleen PNG- of JPEG-afbeeldingen." }, 400);
+        const buf = Buffer.from(m[2], "base64");
+        if (buf.length > 400_000) return json({ error: "Logo is te groot (max. 400 KB)." }, 413);
+        await store.setRaw("branding/logo", buf, m[1]);
+        return json({ ok: true });
+      }
+      if (req.method === "GET") {
+        const f = await store.getRaw("branding/logo");
+        if (!f) return json({ error: "Geen logo ingesteld." }, 404);
+        return { status: 200, headers: { "content-type": f.type || "image/png", "cache-control": "public, max-age=3600" }, body: f.buf };
+      }
+      return json({ error: "Alleen GET of POST." }, 405);
+    }
+
     // ---- medewerker: gereed of probleem melden ----
     if (path.endsWith("/melding")) {
       if (req.method !== "POST") return json({ error: "Alleen POST is toegestaan." }, 405);
@@ -335,6 +365,6 @@ async function handler(req) {
   }
 }
 
-for (const r of ["publiceer", "status", "mijn-planning", "melding", "berichten", "foto", "beheerpw", "opschonen"]) {
+for (const r of ["publiceer", "status", "mijn-planning", "melding", "berichten", "foto", "logo", "beheerpw", "opschonen"]) {
   app.http(`planning-${r}`, { route: r, methods: ["GET", "POST"], authLevel: "anonymous", handler });
 }

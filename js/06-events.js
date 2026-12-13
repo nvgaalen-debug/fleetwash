@@ -196,12 +196,19 @@ let DRAG=null;
 function onDragStart(e){const el=e.target.closest&&e.target.closest('[data-drag]');if(!el)return;DRAG=el.dataset.drag.split(',');try{e.dataTransfer.setData('text/plain',el.dataset.drag);e.dataTransfer.effectAllowed='move'}catch(x){}el.classList.add('dragging');e.stopPropagation()}
 function clearOver(){document.querySelectorAll('.over').forEach(x=>x.classList.remove('over'))}
 function onDragOver(e){if(!DRAG)return;const z=e.target.closest('[data-drop]');if(!z)return;e.preventDefault();if(!z.classList.contains('over')){clearOver();z.classList.add('over')}}
+// Vraagt bevestiging voordat een sleep-actie echt wordt doorgevoerd — anders kan een afspraak per
+// ongeluk verschuiven door een onbedoelde sleepbeweging, zonder dat daar een melding van komt.
+function dragConfirmText(ids,wat){
+  const namen=[...new Set(expandVisits(ids).map(id=>{const j=JOB[id];if(!j)return null;const l=LOC[j.locationId]||{},c=CUS[l.customerId]||{};return c.name||j.plate||id}).filter(Boolean))];
+  const wie=namen.length===1?namen[0]:namen.length?`${namen.length} klanten (${namen.slice(0,3).join(', ')}${namen.length>3?', …':''})`:`${ids.length} ${ids.length===1?'klus':'klussen'}`;
+  return`${wie} ${wat}`;
+}
 function onDrop(e){if(!DRAG)return;const z=e.target.closest('[data-drop]');if(!z)return;e.preventDefault();const ids=DRAG;DRAG=null;clearOver();
   const[k,wid,before]=z.dataset.drop.split(':');
-  if(k==='un')return moveJobs(ids,null);
-  if(k==='row')return moveJobsAt(ids,wid,timeAt(z,e));
-  if(k==='end')return moveJobs(ids,wid,null);
-  if(k==='before'){if(ids.includes(before))return;return moveJobs(ids,wid,before)}
+  if(k==='un'){if(!confirm(dragConfirmText(ids,'uit de planning halen?')))return;return moveJobs(ids,null)}
+  if(k==='row'){const minutes=timeAt(z,e);if(!confirm(dragConfirmText(ids,`verplaatsen naar ${WRK[wid].name} om ${m2t(minutes)}?`)))return;return moveJobsAt(ids,wid,minutes)}
+  if(k==='end'){if(!confirm(dragConfirmText(ids,`verplaatsen naar ${WRK[wid].name} (achteraan de rit)?`)))return;return moveJobs(ids,wid,null)}
+  if(k==='before'){if(ids.includes(before))return;if(!confirm(dragConfirmText(ids,`verplaatsen naar ${WRK[wid].name}?`)))return;return moveJobs(ids,wid,before)}
 }
 function onDragEnd(){DRAG=null;clearOver();document.querySelectorAll('.dragging').forEach(x=>x.classList.remove('dragging'))}
 /* Eerdere variant (4 nov): bedrijven werden locaties onder de leasemaatschappij. Terugzetten: bedrijf = klant, met Factureren aan. */

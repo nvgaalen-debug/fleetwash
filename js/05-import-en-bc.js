@@ -179,7 +179,7 @@ function removeSample(){
   index();
 }
 let XIMP=null;
-const todayIso=()=>new Date().toISOString().slice(0,10);
+/* todayIso() staat nu in js/01-kern.js (eerder geladen, en ook nodig door de planning-engine zelf). */
 function xItems(){if(!XIMP)return[];const fut=$('#xfuture')&&$('#xfuture').checked,t=todayIso();return XIMP.items.filter(i=>!fut||i.date>=t)}
 const locKey=i=>i.cust.toLowerCase()+'|'+(i.pc?i.pc.replace(/\s/g,''):(i.addr+'|'+i.city).toLowerCase());
 function openXlsxImport(){

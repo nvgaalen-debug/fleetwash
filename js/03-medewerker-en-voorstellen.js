@@ -222,6 +222,8 @@ function proposeFor(ids,date){
   const froms=js.map(j=>t2m(j.from)).filter(x=>x!=null),tos=js.map(j=>t2m(j.to)).filter(x=>x!=null);
   const f0=froms.length?Math.min(...froms):null,t0=tos.length?Math.max(...tos):null;
   const shift=[],day=[];
+  /* Een nieuwe/verplaatste afspraak van vandaag mag niet vóór nu (+ voorbereidingstijd) uitkomen. */
+  const minT0=minNewStart(ids);
   {const R=routesFor(date),saved=js.map(j=>[j.from,j.to]);
     /* Schuif het hele tijdvak in stappen van 5 minuten, zo dicht mogelijk bij het gevraagde tijdstip (max. 2 uur) */
     const offs=[0];if(f0!=null||t0!=null)for(let m=5;m<=120;m+=5)offs.push(m,-m);
@@ -230,13 +232,14 @@ function proposeFor(ids,date){
           if(js.some((j,i)=>{const a=t2m(saved[i][0]),b=t2m(saved[i][1]);return(a!=null&&a+k<0)||(b!=null&&b+k>1439)}))continue;
           js.forEach((j,i)=>{const a=t2m(saved[i][0]),b=t2m(saved[i][1]);j.from=a!=null?m2t(a+k):'';j.to=b!=null?m2t(b+k):''});
           for(let p=0;p<=R[wid].length;p++){const arr=R[wid].slice(0,p).concat(ids,R[wid].slice(p));const s=simulate(w,arr);if(!feas(s))continue;
+            if(minT0!=null&&ids.some(id=>{const g=s.seg.find(x=>x.k==='job'&&x.id===id);return g&&g.a<minT0}))continue;
             const{st,en,m}=span(s);const dev=Math.abs(k),dtrav=s.trav-base.trav,dkm=s.km-base.km,score=dev*2+dtrav+kw*dkm;
             if(!best||score<best.score)best={kind:'shift',date,wid,arr,start:st,end:en,segs:m,dev,early:k<0,dtrav,dkm,score}}}
         if(best)shift.push(best)}
     }finally{js.forEach((j,i)=>{j.from=saved[i][0];j.to=saved[i][1]})}
   }
   for(let k=-7;k<=14;k++){if(!k)continue;const d=addDays(date,k);if(d<today)continue;const R=routesFor(d);let best=null;const sd=js.map(j=>j.date);js.forEach(j=>j.date=d);
-    try{for(const wid in R){const w=WRK[wid];if(js.some(j=>!skillOk(w,j)))continue;const base=simulate(w,R[wid]);const b=bestPos(w,R[wid],ids,true);if(!b)continue;
+    try{const minTd=minNewStart(ids);for(const wid in R){const w=WRK[wid];if(js.some(j=>!skillOk(w,j)))continue;const base=simulate(w,R[wid]);const b=bestPos(w,R[wid],ids,true,minTd);if(!b)continue;
       const{st,en,m}=span(b.s);const dtrav=b.s.trav-base.trav,dkm=b.s.km-base.km,score=Math.abs(k)*25+dtrav+kw*dkm;
       if(!best||score<best.score)best={kind:'day',date:d,wid,arr:b.arr,start:st,end:en,segs:m,dev:0,dtrav,dkm,score,days:k}}
     }finally{js.forEach((j,i)=>j.date=sd[i])}
@@ -250,17 +253,20 @@ function verdict(w,ids,date,route){
   const sk=js.map(jobSkill).find(s=>s&&!(w.skills||[]).includes(s));if(sk)return{ok:false,txt:why||`Mist vaardigheid "${sk}"`};
   if((w.absent||[]).includes(date))return{ok:false,txt:why};
   const sh=shiftOf(w,date);let res=null;
+  /* Een nieuwe/verplaatste afspraak van vandaag mag niet vóór nu (+ voorbereidingstijd) uitkomen — anders
+     zou het voorstel "kan op tijdstip X" tonen voor een tijdstip dat al voorbij is. */
+  const minT=minNewStart(ids);
   if(why)res={ok:false,txt:why};
   else{const s=simulate(w,ids),p=s.stops[0],last=s.stops[s.stops.length-1];
     if(s.late>.5&&p)return{ok:false,txt:`Kan pas om ${m2t(p.arrive)} aankomen (begintijd ${sh.start}, ${fdur(p.travel)} rijden)`};
     if(s.over>.5&&last){const we=t2m(sh.end);res={ok:false,txt:last.end>we?`Werktijd eindigt om ${sh.end}, de klus loopt tot ${m2t(last.end)}`:`Terug op standplaats om ${m2t(s.finish)}, na einde werktijd ${sh.end}`}}
-    else{const b=bestPos(w,route||[],ids,true);
+    else{const b=bestPos(w,route||[],ids,true,minT);
       if(b){const g=b.s.seg.find(x=>x.k==='job'&&x.id===ids[0]);return{ok:true,txt:`Kan op het gevraagde tijdstip${g?' ('+m2t(g.a)+')':''}`}}
-      res={ok:false,txt:'Past niet tussen de bestaande afspraken van die dag'}}}
+      res={ok:false,txt:minT!=null&&bestPos(w,route||[],ids,true)?'Dat tijdstip is al voorbij':'Past niet tussen de bestaande afspraken van die dag'}}}
   /* Zou het passen als deze medewerker die dag incidenteel langer (of extra) werkt? */
   w.overrides=w.overrides||{};const prev=w.overrides[date];
   try{w.overrides[date]={start:sh.start,end:'23:59'};
-    const b=bestPos(w,route||[],ids,true);
+    const b=bestPos(w,route||[],ids,true,minT);
     if(b){const lastEnd=b.s.stops.length?b.s.stops[b.s.stops.length-1].end:b.s.finish;const need=D.settings.endAtLast===true?lastEnd:b.s.finish;
       const endM=Math.max(t2m(sh.end),Math.ceil(need/15)*15);
       if(endM<=t2m(sh.end)+240)res.extend={start:sh.start,end:m2t(endM),extra:endM-t2m(sh.end),extraDay:!!why}}
@@ -321,14 +327,20 @@ function openPropose(ids){
   $('#modal').hidden=false;
 }
 /* Een gekozen alternatief toepassen: tijdvak of datum aanpassen, of een collega incidenteel langer laten werken, en inplannen + vastzetten */
+/* Resultaat: het starttijdstip bij geslaagd toepassen, of null als het (alsnog, bijv. doordat de
+   planning intussen is gewijzigd) niet lukt zonder voor vandaag vóór de grens uit te komen — dan
+   wordt er bewust niets gewijzigd (geen halve toepassing), zie snapshot/restore hieronder. */
 function applyCand(ids,old,c){
+  const snap={jobs:JSON.parse(JSON.stringify(D.jobs)),plans:JSON.parse(JSON.stringify(D.plans))};
   ids.forEach(id=>{const j=JOB[id],sg=c.segs&&c.segs[id];
     if(c.kind==='shift'&&sg){const was=j.from||j.to?`${j.from||'—'}–${j.to||'—'}`:'hele dag';j.from=m2t(sg[0]);j.to=m2t(sg[1]);j.notes=((j.notes?j.notes+' · ':'')+`Tijdvak aangepast (was ${was})`)}
     else if(c.kind==='day'){j.date=c.date;j.notes=((j.notes?j.notes+' · ':'')+`Verplaatst van ${fdate(old,{day:'numeric',month:'short'})}`)}});
   if(c.kind==='extend'){const w=WRK[c.wid];w.overrides=w.overrides||{};w.overrides[c.date]={start:c.xstart,end:c.xend,note:c.extraDay?'Extra werkdag':'Incidenteel langer'}}
   const Pold=getPlan(old);for(const k of Object.keys(Pold.routes))Pold.routes[k]=Pold.routes[k].filter(id=>!ids.includes(id));ids.forEach(id=>delete Pold.pinned[id]);
   const P=getPlan(c.date);for(const k of Object.keys(P.routes))P.routes[k]=P.routes[k].filter(id=>!ids.includes(id));
-  const w=WRK[c.wid],r=P.routes[c.wid]||[],b=bestPos(w,r,ids,true)||bestPos(w,r,ids,false);
+  const w=WRK[c.wid],r=P.routes[c.wid]||[],minT=minNewStart(ids);
+  const b=bestPos(w,r,ids,true,minT)||bestPos(w,r,ids,false,minT);
+  if(!b){D.jobs=snap.jobs;D.plans=snap.plans;index();visitReset();return false}
   P.routes[c.wid]=b.arr;ids.forEach(id=>P.pinned[id]=c.wid);P.edited=Date.now();if(!P.auto)P.auto=Date.now();
   const g=b.s.seg.find(x=>x.k==='job'&&x.id===ids[0]);return g?g.a:null;
 }
@@ -352,6 +364,7 @@ function proposeSplit(ids,commit){
     const j=JOB[id],cands=proposeFor([id],j.date);
     if(!cands.length){ok=false;break}
     const c=cands[0],t=applyCand([id],j.date,c);
+    if(t===false){ok=false;break}
     picks.push({id,wid:c.wid,date:c.date,kind:c.kind,start:t!=null?t:c.start,end:c.end,dtrav:c.dtrav,dkm:c.dkm,dev:c.dev,days:c.days});
   }
   if(!ok||!commit){D.jobs=snap.jobs;D.plans=snap.plans;index();visitReset()}
@@ -359,6 +372,7 @@ function proposeSplit(ids,commit){
 }
 function applyProp(i){
   const c=PROP&&PROP.cands[i];if(!c)return;const fs=PROP.fromSick;const t=applyCand(PROP.ids,PROP.date,c);
+  if(t===false){toast('Dit voorstel lukte niet meer (de planning is intussen gewijzigd). Niets is aangepast.');return}
   if(AICTL)AICTL.abort();closeForm();PROP=null;save();render();
   toast(`Ingepland bij ${WRK[c.wid].name} op ${fdate(c.date,{weekday:'short',day:'numeric',month:'short'})} om ${m2t(t!=null?t:c.start)} en vastgezet.`);
   if(fs&&SICK)setTimeout(openSickResult,0);
@@ -528,9 +542,12 @@ function renderSickAI(){
     ${open.length>1?`<div class="row"><button class="btn primary" data-act="sickapplyall">${I.check} Alles toepassen (${open.length})</button></div>`:''}`;
 }
 function sickApply(gs){
-  const A=SICK&&SICKAI[SICK.id];if(!A)return;let n=0;
-  for(const gi of gs){const p=A.picks.find(x=>x.g===gi);if(!p||A.done[gi])continue;const g=A.groups[gi];applyCand(g.ids,g.date,g.opts[p.o]);A.done[gi]=1;n++}
-  save();render();openSickResult();toast(`${n} afspraak/afspraken ingepland volgens het AI-plan en vastgezet.`);
+  const A=SICK&&SICKAI[SICK.id];if(!A)return;let n=0,failed=0;
+  for(const gi of gs){const p=A.picks.find(x=>x.g===gi);if(!p||A.done[gi])continue;const g=A.groups[gi];
+    if(applyCand(g.ids,g.date,g.opts[p.o])===false){failed++;continue}
+    A.done[gi]=1;n++}
+  save();render();openSickResult();
+  toast(`${n} afspraak/afspraken ingepland volgens het AI-plan en vastgezet.`+(failed?` ${failed} lukte(n) niet meer (de planning is intussen gewijzigd) — gebruik daarvoor het Slim voorstel.`:''));
 }
 
 /* AI-route: binnen Claude via de sample-capability, op een gehoste versie (Azure, Netlify, ...) via de serverfunctie /api/ai-advies met de API-sleutel uit de omgevingsinstellingen */

@@ -421,12 +421,20 @@ function editJob(id,preset,concept){
   const pinTxt=pinW?` Vastgezet bij ${pinW.name}. Heffen op maakt de tijd vrij voor automatisch plannen en het AI-voorstel.`:'';
   openForm({title:id?'Opdracht '+j.plate:pl&&WRK[pl.wid]?'Nieuwe afspraak voor '+WRK[pl.wid].name:'Nieuwe opdracht',extra:pinW?`<button type="button" class="btn" data-act="unpinjob" data-id="${id}">Vastzetting opheffen</button>`:'',note:id?jobPlanNote(j)+pinTxt:pl&&WRK[pl.wid]?`Wordt ingepland bij ${WRK[pl.wid].name}${pl.at!=null?' rond '+m2t(pl.at):' op de beste plek in de rit'}${pl.at!=null?' en vastgezet':''}. Pas het tijdvak aan als de klant een andere tijd wil.`:'',fields:jobFields(!id),values:concept?Object.assign({},j,concept):j,
     onSave:v=>{if(v.from&&v.to&&t2m(v.to)<=t2m(v.from))return'"Uiterlijk gereed" moet later zijn dan "Vanaf".';
+      /* Een NIEUWE of GEWIJZIGDE starttijd mag voor vandaag niet meer in het verleden liggen (incl.
+         voorbereidingstijd). Een ongewijzigde tijd van een bestaande opdracht (bijv. al om 08:45
+         geweest) wordt hier niet aan getoetst — anders zou je een al verlopen afspraak niet eens
+         meer kunnen bewerken voor iets anders, zoals een notitie. */
+      if(v.from&&v.date===todayIso()){const minT=minStartToday(v.date),changedTime=!id||v.from!==j.from||old!==v.date;
+        if(minT!=null&&changedTime&&t2m(v.from)<minT)return`Dit tijdstip is al voorbij (of te dichtbij) voor vandaag. Kies ${m2t(minT)} of later.`}
       const emailTo=(v._emailTo||'').trim();delete v._emailTo;
       if(emailTo&&!/.+@.+\..+/.test(emailTo))return'Dat e-mailadres voor de bevestiging lijkt niet te kloppen.';
       const emailNote=emailTo&&!SERVER?' E-mail versturen werkt alleen op een gehoste versie.':'';
       if(id){Object.assign(j,v);replan([v.date,old]);toast('Opdracht opgeslagen, planning herberekend.');return}
       const nj={id:uid('j'),...v};D.jobs.push(nj);index();
-      if(pl&&WRK[pl.wid]){if(t2m(v.from)!=null)pl.at=t2m(v.from);if(!hasPlan(v.date)&&jobsOn(v.date).length>1)autoPlan(v.date);const nm=placeNewJob(nj,pl);replan([v.date]);const st=jobPlanInfo(nj);toast(`Afspraak ${nj.plate} ingepland bij ${nm}${st.start!=null?' om '+m2t(st.start):''}${pl.at!=null?' en vastgezet':''}${st.st==='late'?'. Let op: valt buiten het tijdvak of de werktijd':''}.`+emailNote);if(emailTo&&SERVER)emailConfirmNewJob(nj.id,v.date,emailTo);return}
+      if(pl&&WRK[pl.wid]){if(t2m(v.from)!=null)pl.at=t2m(v.from);if(!hasPlan(v.date)&&jobsOn(v.date).length>1)autoPlan(v.date);const nm=placeNewJob(nj,pl);
+        if(nm==null){save();render();toast(`Afspraak ${nj.plate} toegevoegd, maar niet ingepland: ${whyUnplanned(nj,v.date)}.`+emailNote);if(emailTo&&SERVER)emailConfirmNewJob(nj.id,v.date,emailTo);return}
+        replan([v.date]);const st=jobPlanInfo(nj);toast(`Afspraak ${nj.plate} ingepland bij ${nm}${st.start!=null?' om '+m2t(st.start):''}${pl.at!=null?' en vastgezet':''}${st.st==='late'?'. Let op: valt buiten het tijdvak of de werktijd':''}.`+emailNote);if(emailTo&&SERVER)emailConfirmNewJob(nj.id,v.date,emailTo);return}
       replan([v.date]);toast('Opdracht toegevoegd en ingepland.'+emailNote);if(emailTo&&SERVER)emailConfirmNewJob(nj.id,v.date,emailTo)},
     onDelete:id?()=>{D.jobs=D.jobs.filter(x=>x.id!==id);replan([old]);toast('Opdracht verwijderd.')}:null});
 }
@@ -443,6 +451,14 @@ function openCtx(x,y,html,title){
   const f=m.querySelector('button');if(f)f.focus({preventScroll:true});
 }
 const ctxBtn=(act,lab,attrs='',sub='')=>`<button role="menuitem" data-act="${act}" ${attrs}><span>${lab}</span>${sub?`<small>${sub}</small>`:''}</button>`;
+/* Zelfde grens als minNewStart() in de planning-engine (js/02-planning-engine.js), maar bruikbaar
+   vóórdat er een opdracht(-id) bestaat, bijv. voor het tijdstip dat het rechtsklikmenu voorstelt.
+   Null als 'date' niet vandaag is: dan geldt geen grens. */
+function minStartToday(date){
+  if(date!==todayIso())return null;
+  const lead=D.settings.voorbereidingMin!=null&&D.settings.voorbereidingMin!==''?+D.settings.voorbereidingMin:15;
+  const now=new Date();return Math.ceil((now.getHours()*60+now.getMinutes()+lead)/15)*15;
+}
 function onContext(e){
   if(S.tab!=='planning')return;
   const blk=e.target.closest('.blk.job'),track=e.target.closest('.tl-track'),who=e.target.closest('.tl-who');
@@ -452,9 +468,10 @@ function onContext(e){
     const wid=blk.dataset.wid,lid=blk.dataset.loc,ids=blk.dataset.drag.split(','),w=WRK[wid],l=LOC[lid]||{},cu=CUS[l.customerId]||{},P=getPlan(S.date),pinned=ids.every(id=>P.pinned[id]===wid);
     const others=D.workers.filter(x=>x.id!==wid&&avail(x,S.date));
     const sim=simulate(w,P.routes[wid]||[],S.date),stop=sim.stops.find(p=>p.loc.id===lid);
+    const minTblk=minStartToday(S.date),aansluitT=stop&&(minTblk==null||stop.end>=minTblk)?Math.round(stop.end):'';
     openCtx(e.clientX,e.clientY,
       ctxBtn('visit','Details van dit bezoek',`data-wid="${wid}" data-loc="${lid}"`)+
-      ctxBtn('ctxnew',`${I.plus} Nieuwe afspraak op deze locatie`,`data-wid="${wid}" data-loc="${lid}" data-t="${stop?Math.round(stop.end):''}"`,`bij ${esc(w.name.split(' ')[0])}, aansluitend`)+
+      ctxBtn('ctxnew',`${I.plus} Nieuwe afspraak op deze locatie`,`data-wid="${wid}" data-loc="${lid}" data-t="${aansluitT}"`,`bij ${esc(w.name.split(' ')[0])}, aansluitend`)+
       ctxBtn('chat',`${I.auto} Herplan met AI`,`data-id="${ids[0]}"`,ids.length>1?`${ids.length} ${T.objMv}, begint bij ${esc(JOB[ids[0]].plate)}`:esc(JOB[ids[0]].plate))+
       ctxBtn('pin',pinned?'Losmaken':'Vastzetten bij '+esc(w.name.split(' ')[0]),`data-wid="${wid}" data-ids="${ids.join(',')}"`)+
       `<div class="ctx-sep"></div><div class="ctx-t">Verplaatsen naar</div>`+others.map(o=>ctxBtn('ctxmove',`<i class="dot" style="background:${wc(o)}"></i> ${esc(o.name)}`,`data-wid="${o.id}" data-ids="${ids.join(',')}"`)).join('')+
@@ -464,7 +481,8 @@ function onContext(e){
   }
   const row=e.target.closest('.tl-row'),tr=row&&row.querySelector('.tl-track'),wid=(tr&&tr.dataset.wid)||(who&&who.dataset.wid);const w=WRK[wid];if(!w)return;
   let t=null;
-  if(track){const r=track.getBoundingClientRect(),rs=+track.dataset.rs,re=+track.dataset.re;t=Math.round((rs+(e.clientX-r.left)/r.width*(re-rs))/15)*15}
+  if(track){const r=track.getBoundingClientRect(),rs=+track.dataset.rs,re=+track.dataset.re;t=Math.round((rs+(e.clientX-r.left)/r.width*(re-rs))/15)*15;
+    const minT=minStartToday(S.date);if(minT!=null&&t<minT)t=null}/* geen vast tijdstip voorstellen dat al voorbij is (of binnen de voorbereidingstijd ligt) */
   const first=w.name.split(' ')[0];
   openCtx(e.clientX,e.clientY,
     (t!=null?ctxBtn('ctxnew',`${I.plus} Nieuwe afspraak om ${m2t(t)}`,`data-wid="${wid}" data-t="${t}"`,`bij ${esc(first)}, vastgezet`):'')+
@@ -483,14 +501,38 @@ function newJobAt(wid,t,lid){
   const pre={wid,at:t!=null&&t!==''?+t:null};
   editJob(null,{locationId:lid||undefined,from:pre.at!=null?m2t(pre.at):'',_place:pre});
 }
+/* Resultaat: de medewerkersnaam bij geslaagd plaatsen, of null als de afspraak NIET geplaatst kon
+   worden (alleen mogelijk bij "beste plek in de rit" voor vandaag, als er nergens meer een plek op of
+   na de minimale starttijd past: de afspraak blijft dan "Niet ingepland" in plaats van alsnog ergens
+   in het verleden te worden gezet). */
 function placeNewJob(j,pre){
-  const P=getPlan(j.date),w=WRK[pre.wid];if(!w)return'';
+  const P=getPlan(j.date),w=WRK[pre.wid];if(!w)return null;
   for(const k of Object.keys(P.routes))P.routes[k]=P.routes[k].filter(id=>id!==j.id);
   const r=P.routes[pre.wid]=P.routes[pre.wid]||[];
+  let pinForToday=false;
   if(pre.at!=null){const sim=simulate(w,r,j.date);const nxt=r.find(id=>{const g=sim.seg.find(x=>x.k==='job'&&x.id===id);return g&&g.a>=pre.at-1});const i=nxt?r.indexOf(nxt):r.length;r.splice(i,0,j.id)}
-  else{const b=bestPos(w,r,[j.id],true)||bestPos(w,r,[j.id],false);P.routes[pre.wid]=b?b.arr:r.concat(j.id)}
-  /* Alleen bij een gekozen tijdstip vastzetten; 'op de beste plek' blijft vrij voor automatisch plannen en de AI */
-  if(pre.at!=null)P.pinned[j.id]=pre.wid;else delete P.pinned[j.id];
+  else{/* "Op de beste plek in de rit": een nieuwe afspraak voor vandaag mag daarbij niet vóór nu (+
+       voorbereidingstijd) uitkomen. Past er nergens meer een plek op of na dat tijdstip, dan wordt er
+       bewust NIET teruggevallen op een plek ervóór: de afspraak blijft onbepland (zie whyUnplanned()
+       voor de melding die de planner dan te zien krijgt). */
+    const minT=minNewStart([j.id]);
+    const b=bestPos(w,r,[j.id],true,minT)||bestPos(w,r,[j.id],false,minT);
+    if(b){P.routes[pre.wid]=b.arr;
+      /* Vastzetten, uitsluitend omdat deze afspraak VANDAAG aan de "niet vóór nu"-grens getoetst is:
+         anders zou een volgend automatisch plannen (bijv. door replan() meteen hierna, of later) deze
+         vrij-blijvende afspraak zonder dat de planner het ziet weer naar een eerder (inmiddels
+         voorbijgegaan) tijdstip kunnen verplaatsen. Op een andere dag blijft "beste plek" gewoon vrij
+         voor automatisch plannen/AI, zoals voorheen. */
+      pinForToday=minT!=null}
+    /* r (zonder het nieuwe id) staat al in P.routes[pre.wid]: niets toevoegen laat de afspraak
+       "Niet ingepland" en de bestaande rit van de medewerker blijft intact. Ook op P.skip zetten,
+       anders zou de eerstvolgende automatische (her)planning (bijv. replan() hierna, of een latere
+       wijziging elders die dag) alsnog proberen hem ergens te plaatsen zonder de grens te toetsen. */
+    else if(minT!=null){P.skip=P.skip||{};P.skip[j.id]=true;return null}
+    else{const b2=bestPos(w,r,[j.id],true)||bestPos(w,r,[j.id],false);P.routes[pre.wid]=b2?b2.arr:r.concat(j.id)}}
+  /* Alleen bij een gekozen tijdstip (of een vandaag-plek die aan de grens is getoetst) vastzetten;
+     'op de beste plek' op een andere dag blijft vrij voor automatisch plannen en de AI. */
+  if(pre.at!=null||pinForToday)P.pinned[j.id]=pre.wid;else delete P.pinned[j.id];
   P.editW=Object.assign(P.editW||{},{[pre.wid]:Date.now()});P.edited=Date.now();if(!P.auto)P.auto=Date.now();
   return w.name;
 }
@@ -822,6 +864,7 @@ function viewSettings(){
   <div class="settings">${num('pauseMin','Pauze (min)','0 = geen pauze inplannen')}<label class="fld"><span>Pauze vanaf</span><input type="time" id="set_pauseAt" data-set="pauseAt" value="${esc(s.pauseAt)}"><small class="muted">De pauze begint niet eerder dan dit tijdstip, tussen twee bezoeken</small></label><label class="fld"><span>Pauze uiterlijk</span><input type="time" id="set_pauseTot" data-set="pauseTot" value="${esc(s.pauseTot||'')}"><small class="muted">De pauze begint uiterlijk op dit tijdstip, ook als een vaste afspraak dan later wordt. Leeg = geen grens</small></label></div>
   <div class="subhd">Werktijd</div>
   <div style="display:grid;gap:8px"><label class="chk"><input type="checkbox" id="set_startAtFirst" data-set="startAtFirst"${s.startAtFirst!==false?' checked':''}> Begintijd = aanwezig bij de eerste klant (aanrijden vanaf standplaats valt vóór de begintijd)</label><label class="chk"><input type="checkbox" id="set_endAtLast" data-set="endAtLast"${s.endAtLast===true?' checked':''}> Eindtijd = klaar bij de laatste klant (terugrit naar standplaats valt na de eindtijd)</label></div>
+  <div class="settings">${num('voorbereidingMin','Minimale voorbereidingstijd vandaag (min)','Een nieuwe of gewijzigde afspraak voor vandaag mag niet eerder beginnen dan nu plus deze tijd. Bestaande afspraken eerder op de dag blijven gewoon staan.')}</div>
   <div class="row"><button class="btn primary" data-act="saveset">Opslaan en opnieuw plannen</button></div></section>
   <section class="panel sec"><h2>Feestdagen</h2><p class="small">Op een aangevinkte feestdag is niemand beschikbaar: er wordt die dag niets ingepland.</p><div class="settings">${FD_KEYS.map(([k,l])=>`<label class="chk"><input type="checkbox" data-fd="${k}"${fdCfg()[k]?' checked':''}> ${l}</label>`).join('')}</div><div class="row"><button class="btn" data-act="savefd">Feestdagen opslaan</button></div></section>
   <section class="panel sec"><div class="help"><h3 style="margin-top:14px">Zo rekent de planner</h3>

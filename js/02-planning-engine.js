@@ -385,11 +385,32 @@ const feas=s=>violOf(s)<.5;
 const penal=s=>costOf(s)+violOf(s)*8;
 
 /* ---------- optimalisatie ---------- */
-function bestPos(w,route,ids,strict){
+/* Vroegste toegestane starttijd (minuten sinds middernacht) om een opdracht VANDAAG (opnieuw) te
+   plaatsen: nu, plus een minimale voorbereidingstijd (D.settings.voorbereidingMin, standaard 15 min),
+   naar boven afgerond op een kwartier. Voor een andere dag dan vandaag: null (geen beperking).
+   Alleen gebruikt door de concrete "nieuwe of gewijzigde afspraak"-plekken (placeNewJob(),
+   proposeFor()/Slim voorstel, het rechtsklikmenu) — bewust NIET standaard in bestPos() zelf: bestPos()
+   wordt ook door de interne optimizer gebruikt om bestaande afspraken hypothetisch te verplaatsen
+   tussen medewerkers (ruilen/verbeteren); die aanroepen gaan altijd over afspraken die al een geldige
+   plek hadden en worden alleen overgenomen als het resultaat beter is, dus daar hoort deze grens niet
+   thuis (en bestPos(...,false) mag daar nooit null teruggeven, dat verwachten die aanroepers niet). */
+function minNewStart(ids){
+  if(!ids||!ids.length)return null;
+  const j0=JOB[ids[0]];if(!j0||j0.date!==todayIso())return null;
+  const lead=D.settings.voorbereidingMin!=null&&D.settings.voorbereidingMin!==''?+D.settings.voorbereidingMin:15;
+  const now=new Date();
+  return Math.ceil((now.getHours()*60+now.getMinutes()+lead)/15)*15;
+}
+/* minT: optioneel, alleen door de concrete nieuwe/gewijzigde-afspraak-plekken hierboven meegegeven
+   (minNewStart(ids)). Weglaten (zoals alle interne optimizer-aanroepen doen) betekent: geen grens,
+   exact het oorspronkelijke gedrag van bestPos(). */
+function bestPos(w,route,ids,strict,minT){
   let best=null;
   for(let p=0;p<=route.length;p++){
     const arr=route.slice(0,p).concat(ids,route.slice(p));const s=simulate(w,arr);
-    if(strict&&!feas(s))continue;const c=strict?costOf(s):penal(s);
+    if(strict&&!feas(s))continue;
+    if(minT!=null&&ids.some(id=>{const g=s.seg.find(x=>x.k==='job'&&x.id===id);return g&&g.a<minT}))continue;
+    const c=strict?costOf(s):penal(s);
     if(!best||c<best.c)best={c,p,arr,s};
   }
   return best;
@@ -632,12 +653,18 @@ function cleanPlan(date){
   for(const id of Object.keys(P.pinned))if(!ok.has(id)||!WRK[P.pinned[id]])delete P.pinned[id];
   return P;
 }
-/* Afdwingen: elk bezoek (één Visit-ID) bij precies één medewerker en aaneengesloten in de route. Bestaande routes met een gesplitst bezoek worden hersteld. */
-function enforceVisits(date,R,pins,blocked){
-  const vm=visitMapDay(date);VC[date]=vm;
-  const groups={};jobsOn(date).forEach(j=>(groups[vm[j.id]]=groups[vm[j.id]]||[]).push(j.id));
+/* Afdwingen: elk bezoek (één Visit-ID) bij precies één medewerker en aaneengesloten in de route. Bestaande routes met een gesplitst bezoek worden hersteld.
+   jobs/skipped: dezelfde (door P.skip ontdane) lijst/toets als autoPlan() zelf gebruikt — anders zou een
+   bewust overgeslagen opdracht (zie minNewStart()/placeNewJob()) hier alsnog, via de bezoek-samenhang met
+   een WEL al geplaatste opdracht bij dezelfde klant/locatie, stiekem in iemands route terecht kunnen komen.
+   visitIds() zelf kijkt naar ALLE opdrachten van die dag (kent P.skip niet), dus ook de expansie van een
+   bezoek moet expliciet opnieuw gefilterd worden, niet alleen de groep-"zaadjes" hierboven. */
+function enforceVisits(date,R,pins,blocked,jobs,skipped){
+  const vm=visitMapDay(date);VC[date]=vm;skipped=skipped||(()=>false);
+  const groups={};(jobs||jobsOn(date)).forEach(j=>(groups[vm[j.id]]=groups[vm[j.id]]||[]).push(j.id));
   for(const v of Object.keys(groups)){
-    const ids=visitIds(groups[v][0]).filter(x=>vm[x]===v);
+    const ids=visitIds(groups[v][0]).filter(x=>vm[x]===v&&!skipped(x));
+    if(!ids.length)continue;
     const holders={};Object.keys(R).forEach(wid=>{const n=ids.filter(x=>R[wid].includes(x)).length;if(n)holders[wid]=n});
     const pinW=[...new Set(ids.map(x=>pins[x]).filter(Boolean))];
     const wids=Object.keys(holders);
@@ -710,7 +737,7 @@ function autoPlan(date){
    const m0={};ws.forEach(w=>(ref[w.id]||[]).forEach(id=>m0[id]=w.id));const mv=new Set();ws.forEach(w=>(R[w.id]||[]).forEach(id=>{if(m0[id]&&m0[id]!==w.id)mv.add(visitOf(id))}));
    const k0=kpi(ref),k1=pick.k;
    P.lastImprove={moved:mv.size,trav:Math.round(k0.trav-k1.trav),km:Math.round(k0.km-k1.km),np:Math.round(k0.np-k1.np),repaired:(pick.rep||[]).filter(x=>Object.values(R).flat().some(id=>JOB[id]&&x.startsWith((JOB[id].plate||id)+':'))),at:Date.now()};}
-  enforceVisits(date,R,pins,blocked);
+  enforceVisits(date,R,pins,blocked,jobs,id=>skip[id]&&!pins[id]);
   P.routes=R;P.auto=Date.now();P.edited=manW.size?Date.now():0;
   const bad=visitInvariant(date);if(bad.length)console.warn('Visit-invariant geschonden',bad);
   if(typeof window!=='undefined'&&window.VISITDIAG)console.table(visitDiag(date));
@@ -718,6 +745,11 @@ function autoPlan(date){
   return P;
 }
 function whyUnplanned(j,date){
+  /* Bewust niet geplaatst door placeNewJob() ("beste plek in de rit"): er was nergens meer een plek
+     op of na de minimale starttijd van vandaag, en er is bewust niet teruggevallen op een plek
+     ervóór. Duidelijk anders dan de generieke capaciteitsmelding hieronder. */
+  const Pd=D.plans[date];
+  if(Pd&&Pd.skip&&Pd.skip[j.id]&&!Pd.pinned[j.id]){const minT=minNewStart([j.id]);if(minT!=null)return`Geen plek meer beschikbaar op of na ${m2t(minT)} vandaag. Kies handmatig een tijdstip, of plan de afspraak voor een andere dag`}
   const ws=D.workers.filter(w=>avail(w,date));
   if(!ws.length)return'Geen medewerker beschikbaar op deze dag';
   const sk=jobSkill(j);const cap=ws.filter(w=>skillOk(w,j));

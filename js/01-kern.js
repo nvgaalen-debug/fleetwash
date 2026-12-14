@@ -8,6 +8,7 @@ const t2m=s=>{if(!s)return null;const m=/^(\d{1,2}):(\d{2})/.exec(s);return m?(+
 const m2t=m=>{m=Math.round(m);const h=Math.floor(m/60),mm=((m%60)+60)%60;return String(h).padStart(2,'0')+':'+String(mm).padStart(2,'0')};
 const fdur=m=>{m=Math.round(m);if(m<60)return m+' min';const h=Math.floor(m/60),mm=m%60;return h+'u'+(mm?' '+String(mm).padStart(2,'0')+'m':'')};
 const fkm=k=>(Math.round(k*10)/10).toLocaleString('nl-NL',{maximumFractionDigits:k<10?1:0})+' km';
+const todayIso=()=>new Date().toISOString().slice(0,10);
 const addDays=(d,n)=>{const x=new Date(d+'T12:00:00');x.setDate(x.getDate()+n);return x.toISOString().slice(0,10)};
 const wday=d=>new Date(d+'T12:00:00').getDay();
 const fdate=(d,o={weekday:'long',day:'numeric',month:'long'})=>new Date(d+'T12:00:00').toLocaleDateString('nl-NL',o);

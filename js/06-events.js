@@ -131,6 +131,8 @@ function onClick(e){
       toast(`${w.name} werkt op ${fdate(d,{weekday:'short',day:'numeric',month:'short'})} incidenteel ${el.dataset.start}–${el.dataset.end}. Ingepland om ${g?m2t(g.a):''} en gemarkeerd.`);break}
     case'ovr':editOvr(el.dataset.wid,S.date);break;
     case'fotoplan':showFoto(el.dataset.date,el.dataset.id);break;
+    case'viewsign':viewSign(el.dataset.date,el.dataset.id);break;
+    case'viewsignold':viewSignOld(el.dataset.date,el.dataset.id,el.dataset.sigid);break;
     case'pauze':editPauze(el.dataset.wid,S.date);break;
     case'papply':applyProp(+el.dataset.i);break;
     case'papplysplit':applySplit();break;

@@ -171,6 +171,17 @@ test("7. keten: publiceren → medewerker meldt gereed met foto → planner ziet
   await expect(tel.getByText("O-201-BB").first()).toBeVisible();
   const kaart = tel.locator(`[data-act=done][data-id="O-201-BB"]`);
   await kaart.click();
+  /* Gereed melden vereist sinds de handtekening-feature eerst een ondertekening: naam invullen en op
+     het canvas "tekenen" (een paar aanraakbewegingen simuleren) vóór "Bevestigen en gereed melden". */
+  await tel.locator("#signName").fill("J. de Vries");
+  const pad = tel.locator("#signpad");
+  const box = await pad.boundingBox();
+  await tel.mouse.move(box.x + 10, box.y + 10);
+  await tel.mouse.down();
+  await tel.mouse.move(box.x + 60, box.y + 40);
+  await tel.mouse.move(box.x + 100, box.y + 15);
+  await tel.mouse.up();
+  await tel.locator(`[data-act=signok][data-id="O-201-BB"]`).click();
   await expect(tel.locator(`[data-act=foto][data-id="O-201-BB"]`)).toBeVisible();
   const [chooser] = await Promise.all([tel.waitForEvent("filechooser"), tel.locator(`[data-act=foto][data-id="O-201-BB"]`).click()]);
   /* Kleine geldige JPEG als testfoto */

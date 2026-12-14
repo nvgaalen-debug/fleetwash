@@ -22,6 +22,9 @@ const route = (naam) => ROUTES.find((r) => r.name === `planning-${naam}`);
 
 const N = 25;
 const DATE = "2026-11-26";
+// Minimale geldige 1x1-PNG (base64), voor meldingen met st:"done" — die vereisen sinds de
+// handtekening-verplichting een geldige signature.img, zie api/src/functions/planning.mjs.
+const PNG_1PX = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 
 function req(method, path, body) {
   return {
@@ -86,7 +89,7 @@ test(`${N} medewerkers melden tegelijk hun klus gereed: alle 25 meldingen komen 
   // Alle 25 medewerkers melden TEGELIJK hun eigen (verschillende) klus als gereed.
   const resultaten = await Promise.all(
     tokens.map((t, i) =>
-      route("melding").handler(req("POST", "melding", { t, date: DATE, jobId: "j" + i, st: "done" }))
+      route("melding").handler(req("POST", "melding", { t, date: DATE, jobId: "j" + i, st: "done", signature: { name: "Klant " + i, img: `data:image/png;base64,${PNG_1PX}`, tz: "Europe/Amsterdam" } }))
     )
   );
   for (let i = 0; i < N; i++) assert.equal(resultaten[i].status, 200, `melding van medewerker ${i} mislukte`);

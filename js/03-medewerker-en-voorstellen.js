@@ -5,8 +5,60 @@ const STATUS={};
 const stMap=date=>(STATUS[date]&&STATUS[date].map)||{};
 const hm=t=>{try{return new Date(t).toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'})}catch(e){return''}};
 function stChip(id,date){const s=stMap(date)[id];if(!s)return'';
-  return s.st==='done'?`<span class="chip ok" title="Gemeld door ${esc(s.name||'')}">${I.check} Gereed ${esc(hm(s.at))}</span>${s.note?`<span class="chip acc" title="Opmerking van ${esc(s.name||'medewerker')}">Opmerking: ${esc(s.note)}</span>`:''}`
-    :`<span class="chip bad" title="Gemeld door ${esc(s.name||'')} om ${esc(hm(s.at))}">Probleem: ${esc(s.reason||'')}${s.note?' · '+esc(s.note):''}</span>`}
+  if(s.st==='done')return`<span class="chip ok" title="Gemeld door ${esc(s.name||'')}">${I.check} Gereed ${esc(hm(s.at))}</span>${s.ondertekend===false?`<span class="chip warn" title="Zie 'reden bekijken' voor de toelichting">Niet ondertekend${s.reason?': '+esc(s.reason):''}</span>`:''}${s.note?`<span class="chip acc" title="Opmerking van ${esc(s.name||'medewerker')}">Opmerking: ${esc(s.note)}</span>`:''}`;
+  return`<span class="chip bad" title="Gemeld door ${esc(s.name||'')} om ${esc(hm(s.at))}">Probleem: ${esc(s.reason||'')}${s.note?' · '+esc(s.note):''}</span>`}
+/* Klanthandtekening (of de reden waarom die er niet is) bij "gereed melden" (zie medewerker.html en
+   /api/melding): zit al in de STATUS-data die de planner toch al ophaalt, dus hier geen extra
+   serververzoek nodig voor de HUIDIGE stand — alleen voor de geschiedenis van eerdere ondertekeningen
+   (zie viewSign()/api/handtekening) is een apart verzoek nodig, zoals bij showFoto(). */
+function signBtn(id,date){const s=stMap(date)[id];if(!s||s.st!=='done'||!(s.signature||s.ondertekend===false))return'';
+  return s.signature
+    ?`<button class="iconbtn" data-act="viewsign" data-id="${esc(id)}" data-date="${esc(date)}" title="Handtekening bekijken" aria-label="Handtekening bekijken">✍️</button>`
+    :`<button class="iconbtn" data-act="viewsign" data-id="${esc(id)}" data-date="${esc(date)}" title="Reden geen handtekening bekijken" aria-label="Reden geen handtekening bekijken">📝</button>`;
+}
+function sigBody(sig,s){
+  if(!sig)return`<p class="muted">Niet ondertekend${s&&s.reason?': '+esc(s.reason):''}</p>${s&&s.note?`<p class="note">${esc(s.note)}</p>`:''}`;
+  const v=sig.versie||{};
+  const regel=[v.vehicle,v.window?`Tijdvak ${v.window}`:'',v.start&&v.end?`Gepland ${v.start}–${v.end}`:''].filter(Boolean).join(' · ');
+  const plaats=[v.address,[v.postcode,v.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  let wanneer='';try{wanneer=new Date(sig.at).toLocaleString('nl-NL',{dateStyle:'medium',timeStyle:'short'})}catch(e){}
+  return`<p class="muted">${esc(v.plate||sig.werkbon||'')}${v.type?' · '+esc(v.type):''}${plaats?' · '+esc(plaats):''}</p>
+    ${regel?`<p class="muted">${esc(regel)}</p>`:''}
+    ${v.notes?`<p class="note"><b>Opmerking bij ondertekening:</b> ${esc(v.notes)}</p>`:''}
+    <img src="${esc(sig.img)}" alt="Handtekening" style="width:100%;border:1px solid var(--line,#ddd);border-radius:8px;background:#fff;display:block;margin:10px 0">
+    <p><b>${esc(sig.naam||'')}</b><br><span class="muted">${esc(wanneer)}${sig.tz?' ('+esc(sig.tz)+')':''}</span></p>
+    <p class="note">${esc(sig.tekst||'')}</p>`;
+}
+function renderSigModal(date,id,sig,s,historie){
+  const oudere=(historie||[]).filter(h=>!sig||h.id!==sig.id);
+  const lijstHtml=oudere.length?`<p class="muted" style="margin-top:14px">Eerdere ondertekeningen (${oudere.length})</p>
+    <div style="display:grid;gap:6px">${oudere.map(h=>`<button type="button" class="btn sm" data-act="viewsignold" data-date="${esc(date)}" data-id="${esc(id)}" data-sigid="${esc(h.id)}">${esc(h.naam||'')} · ${esc(hm(h.at))}</button>`).join('')}</div>`:'';
+  $('#modal').innerHTML=`<div class="dlg" role="dialog" aria-modal="true" style="width:min(480px,100%)"><h3>Werkbon ${sig?'ondertekend':'niet ondertekend'}</h3>
+    ${sigBody(sig,s)}${lijstHtml}
+    <div class="dlg-foot"><span class="sp"></span><button type="button" class="btn" data-act="dlgx">Sluiten</button></div></div>`;
+  $('#modal').hidden=false;
+}
+async function viewSign(date,id){
+  const s=stMap(date)[id];
+  if(!s||s.st!=='done'||!(s.signature||s.ondertekend===false)){toast('Geen handtekening of reden bij deze afspraak.');return}
+  let historie=[];
+  try{
+    const r=await fetch(`/api/handtekening?date=${encodeURIComponent(date)}&jobId=${encodeURIComponent(id)}&lijst=1`,{cache:'no-store',headers:{'x-app-password':getPw()}});
+    if(r.ok)historie=(await r.json()).items||[];
+  }catch(e){}
+  renderSigModal(date,id,s.signature||null,s,historie);
+}
+/* Eén eerdere (niet meer huidige) ondertekening in detail bekijken, met terugknop naar de huidige stand */
+async function viewSignOld(date,id,sigId){
+  try{
+    const r=await fetch(`/api/handtekening?date=${encodeURIComponent(date)}&jobId=${encodeURIComponent(id)}&id=${encodeURIComponent(sigId)}`,{cache:'no-store',headers:{'x-app-password':getPw()}});
+    if(!r.ok){toast('Deze ondertekening kon niet opgehaald worden.');return}
+    const sig=(await r.json()).signature;
+    $('#modal').innerHTML=`<div class="dlg" role="dialog" aria-modal="true" style="width:min(480px,100%)"><h3>Eerdere ondertekening</h3>${sigBody(sig,{})}
+      <div class="dlg-foot"><button type="button" class="btn" data-act="viewsign" data-date="${esc(date)}" data-id="${esc(id)}">← Terug naar huidige</button><span class="sp"></span><button type="button" class="btn" data-act="dlgx">Sluiten</button></div></div>`;
+    $('#modal').hidden=false;
+  }catch(e){toast('Deze ondertekening kon niet opgehaald worden.')}
+}
 function stKpi(date,rows,P){if(!SERVER)return'';const ids=rows.flatMap(w=>P.routes[w.id]||[]);if(!ids.length)return'';const m=stMap(date);
   const done=ids.filter(id=>m[id]&&m[id].st==='done').length,iss=ids.filter(id=>m[id]&&m[id].st==='issue').length;
   /* Klikbare toelichting: per afspraak de status (gereed, probleem met reden, of nog niet gemeld),

@@ -4,7 +4,23 @@
 // Sleutels:
 //   token/<token>            -> { wid, name }       persoonlijke link van een medewerker
 //   route/<wid>/<datum>      -> rit zoals de planner hem publiceerde
-//   status/<datum>/<jobId>   -> { st: "done"|"issue", at, reason, note, wid, name }
+//   status/<datum>/<jobId>   -> { st: "done"|"issue", at, reason, note, wid, name,
+//                                 ondertekend?: true|false,   (alleen bij st:"done": is er getekend?)
+//                                 signature?: { id, naam, at, tz, tekst, img, werkbon, opdrachtId, versie } }
+//                                 (signature alleen bij st:"done" én ondertekend:true. Een monteur kan ook
+//                                 "Gereed melden (niet ondertekend)" kiezen met een reden (zie REDENEN_GEEN_HANDTEKENING
+//                                 hieronder) — dan ondertekend:false en geen signature, maar wel reason/note.
+//                                 "versie" is een bevroren momentopname van de afspraak zoals die er bij het
+//                                 ondertekenen uitzag (uit de gepubliceerde route gehaald, niet van de client
+//                                 vertrouwd), zodat een latere wijziging van de opdracht niet verandert wat er
+//                                 feitelijk ondertekend is. Zie /melding hieronder voor de drie manieren waarop
+//                                 een "done"-melding binnenkomt: ondertekend, niet ondertekend, of alleen een
+//                                 notitie bijwerken op een al gereed gemelde afspraak.)
+//   sig/<datum>/<jobId>/<id> -> permanent bewaarde ondertekening (zelfde vorm als signature hierboven, met id).
+//                                 Nooit overschreven of verwijderd (behalve door /opschonen): zo blijft de
+//                                 geschiedenis van alle eerdere ondertekeningen van een opdracht bewaard, ook als
+//                                 er later opnieuw ondertekend wordt. status/<datum>/<jobId>.signature wijst altijd
+//                                 naar de MEEST RECENTE hiervan; oudere zijn alleen via /api/handtekening te zien.
 //   msg/<wid>/<id>           -> bericht { id, wid, from: "planner"|"worker", text, urgent, date, ref, at, readAt, name }
 //   pod/<datum>/<jobId>/...  -> foto's die een medewerker bij een klus uploadde
 //   branding/logo             -> bedrijfslogo voor in de e-mailbevestiging (zie /api/logo)
@@ -14,7 +30,17 @@
 //   GET  /api/status?date=   planner: gereed- en probleemmeldingen      (APP_PASSWORD)
 //   GET  /api/status?from=&to=  planner: alle meldingen in een periode (APP_PASSWORD)
 //   GET  /api/mijn-planning?t=<token>&date=   medewerker: eigen rit
-//   POST /api/melding        medewerker: { t, date, jobId, st, reason, note }
+//   POST /api/melding        medewerker, drie vormen voor st:"done":
+//                              { t, date, jobId, st:"done", note, signature: { name, img, tz } }        (ondertekend)
+//                              { t, date, jobId, st:"done", reason, note, skipHandtekening:true }        (niet ondertekend, reason verplicht
+//                                                                                                         uit REDENEN_GEEN_HANDTEKENING; note
+//                                                                                                         verplicht als reason "Anders" is)
+//                              { t, date, jobId, st:"done", note, noteOnly:true }                        (alleen notitie bijwerken op een
+//                                                                                                         al gereed gemelde afspraak; laat
+//                                                                                                         ondertekend/signature/reason ongemoeid)
+//                            { t, date, jobId, st:"issue"|"open", reason, note }   (ongewijzigd)
+//   GET  /api/handtekening?date=&jobId=&lijst=1   planner: lijst eerdere ondertekeningen (APP_PASSWORD)
+//   GET  /api/handtekening?date=&jobId=&id=<id>   planner: één eerdere ondertekening ophalen (APP_PASSWORD)
 //   GET  /api/berichten              planner: alle berichten (30 dagen)       (APP_PASSWORD)
 //   GET  /api/berichten?t=<token>    medewerker: eigen berichten
 //   POST /api/berichten  { action: "send", wids, text, urgent, date, ref }   planner      (APP_PASSWORD)
@@ -24,7 +50,7 @@
 //                        { t, action: "reply", text, ref }                   medewerker
 //   GET  /api/beheerpw       planner: checkt BEHEER_WACHTWOORD (apart, optioneel wachtwoord dat het
 //                             Beheer-menu verbergt voor planners die het niet kennen)
-//   POST /api/opschonen      planner: alle medewerker-app-data wissen (token/route/status/msg/pod)
+//   POST /api/opschonen      planner: alle medewerker-app-data wissen (token/route/status/msg/pod/sig)
 //                             (APP_PASSWORD) — gebruikt bij back-up terugzetten/voorbeelddata herstellen
 //   POST /api/logo            planner: bedrijfslogo uploaden (of { action: "wis" })      (APP_PASSWORD)
 //   GET  /api/logo             iedereen: logo-afbeelding ophalen (publiek, voor in e-mails)
@@ -48,6 +74,13 @@ const plannerOk = (req) => {
 // Los, optioneel tweede wachtwoord dat alleen het Beheer-menu ontgrendelt (verbergen voor planners
 // die alleen het app-wachtwoord kennen). Zonder BEHEER_WACHTWOORD blijft Beheer voor iedereen zichtbaar,
 // zoals vóór deze functie.
+// Vaste akkoordtekst voor de handtekening bij "gereed melden" (niet door de client te wijzigen —
+// zie /melding hieronder, dat deze tekst zelf vastlegt in plaats van die van de client over te nemen).
+const AKKOORDTEKST = "Met mijn handtekening bevestig ik dat de op deze werkbon vermelde werkzaamheden en eventuele opmerkingen met mij zijn doorgenomen.";
+// Toegestane redenen om gereed te melden ZONDER handtekening (zie /melding: skipHandtekening). Bij "Anders"
+// is een toelichting (note) verplicht.
+const REDENEN_GEEN_HANDTEKENING = ["Klant niet aanwezig", "Klant weigert te tekenen", "Geen bevoegde contactpersoon aanwezig", "Anders"];
+const newSigId = () => Date.now().toString(36).padStart(9, "0") + "-" + Math.random().toString(36).slice(2, 8);
 const beheerActief = () => !!process.env.BEHEER_WACHTWOORD;
 const beheerOk = (req) => {
   const pw = process.env.BEHEER_WACHTWOORD;
@@ -267,16 +300,88 @@ async function handler(req) {
       if (b.st === "open") {
         await store.delete(key);
       } else {
+        const st = b.st === "issue" ? "issue" : "done";
+        const bestaand = st === "done" ? await store.get(key, { type: "json" }) : null;
+        let signature, ondertekend, reason = String(b.reason || "").slice(0, 120), note = String(b.note || "").slice(0, 500);
+        if (st === "done" && b.noteOnly && bestaand && bestaand.st === "done") {
+          // Alleen de notitie bijwerken op een al gereed gemelde afspraak: ondertekend/signature/reason
+          // van de bestaande melding blijven ongemoeid (interne notitie wijzigen vereist geen nieuwe
+          // handtekening — zie medewerker.html: carHtml()/saveNoteOnly()).
+          signature = bestaand.signature;
+          ondertekend = bestaand.ondertekend;
+          reason = bestaand.reason || "";
+        } else if (st === "done" && b.skipHandtekening) {
+          // Gereed melden zonder handtekening (klant niet aanwezig/weigert/geen bevoegde contactpersoon/anders).
+          if (!REDENEN_GEEN_HANDTEKENING.includes(reason)) return json({ error: "Kies een geldige reden waarom er niet ondertekend is." }, 400);
+          if (reason === "Anders" && !note.trim()) return json({ error: "Geef bij 'Anders' een toelichting." }, 400);
+          ondertekend = false;
+        } else if (st === "done") {
+          // Handtekening (zie medewerker.html: doSign()/carHtml()).
+          const sig = b.signature || {};
+          const naam = String(sig.name || "").trim().slice(0, 120);
+          const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(sig.img || ""));
+          if (!naam) return json({ error: "Vul de naam van de ondertekenaar in." }, 400);
+          if (!m) return json({ error: "Een handtekening is verplicht, tenzij je 'Gereed melden (niet ondertekend)' kiest." }, 400);
+          const buf = Buffer.from(m[1], "base64");
+          if (buf.length > 300_000) return json({ error: "Handtekening is te groot." }, 413);
+          // Bevroren momentopname van de afspraak zoals gepubliceerd, zodat een latere wijziging
+          // van de opdracht niet verandert wat er feitelijk ondertekend is.
+          const vis = (route?.visits || []).find((v) => (v.jobs || []).some((j) => j.id === b.jobId));
+          const jobSnap = vis?.jobs?.find((j) => j.id === b.jobId) || {};
+          signature = {
+            id: newSigId(),
+            naam,
+            at: new Date().toISOString(),
+            tz: String(sig.tz || "").slice(0, 60),
+            tekst: AKKOORDTEKST,
+            img: `data:image/png;base64,${m[1]}`,
+            werkbon: jobSnap.plate || "",
+            opdrachtId: b.jobId,
+            versie: {
+              ...jobSnap,
+              customer: vis?.customer || "",
+              address: vis?.address || "",
+              postcode: vis?.postcode || "",
+              city: vis?.city || "",
+            },
+          };
+          ondertekend = true;
+          // Permanent (nooit overschreven) bewaren, zodat eerdere ondertekeningen historisch bewaard
+          // blijven ook als deze afspraak later opnieuw wordt ondertekend.
+          await store.setJSON(`sig/${b.date}/${b.jobId}/${signature.id}`, signature);
+        }
         await store.setJSON(key, {
-          st: b.st === "issue" ? "issue" : "done",
+          st,
           at: new Date().toISOString(),
-          reason: String(b.reason || "").slice(0, 120),
-          note: String(b.note || "").slice(0, 500),
+          reason,
+          note,
           wid: who.wid,
           name: who.name,
+          ...(st === "done" ? { ondertekend } : {}),
+          ...(signature ? { signature } : {}),
         });
       }
       return json({ ok: true });
+    }
+
+    // ---- planner: eerdere ondertekeningen van een afspraak bekijken (geschiedenis) ----
+    if (path.endsWith("/handtekening")) {
+      if (req.method !== "GET") return json({ error: "Alleen GET is toegestaan." }, 405);
+      if (!plannerOk(req)) return json({ error: "Wachtwoord vereist." }, 401);
+      const date = url.searchParams.get("date"), jobId = url.searchParams.get("jobId");
+      if (!isDate(date) || !isId(jobId)) return json({ error: "Ongeldige aanvraag." }, 400);
+      if (url.searchParams.get("lijst") === "1") {
+        const blobs = (await store.list({ prefix: `sig/${date}/${jobId}/` })).blobs || [];
+        const items = (await Promise.all(blobs.map((b) => store.get(b.key, { type: "json" }))))
+          .filter(Boolean).map((s) => ({ id: s.id, naam: s.naam, at: s.at }))
+          .sort((a, b2) => String(a.at).localeCompare(String(b2.at)));
+        return json({ items });
+      }
+      const id = url.searchParams.get("id");
+      if (!id) return json({ error: "Ongeldige aanvraag." }, 400);
+      const sig = await store.get(`sig/${date}/${jobId}/${id}`, { type: "json" });
+      if (!sig) return json({ error: "Deze ondertekening bestaat niet (meer)." }, 404);
+      return json({ signature: sig });
     }
 
     // ---- berichten tussen planner en medewerkers ----
@@ -371,7 +476,7 @@ async function handler(req) {
       if (req.method !== "POST") return json({ error: "Alleen POST is toegestaan." }, 405);
       if (!plannerOk(req)) return json({ error: "Wachtwoord vereist." }, 401);
       let verwijderd = 0;
-      for (const prefix of ["token/", "route/", "status/", "msg/", "pod/"]) {
+      for (const prefix of ["token/", "route/", "status/", "msg/", "pod/", "sig/"]) {
         const { blobs } = await store.list({ prefix });
         await Promise.all((blobs || []).map((b) => store.delete(b.key)));
         verwijderd += (blobs || []).length;
@@ -385,6 +490,6 @@ async function handler(req) {
   }
 }
 
-for (const r of ["publiceer", "status", "mijn-planning", "melding", "berichten", "foto", "logo", "beheerpw", "opschonen"]) {
+for (const r of ["publiceer", "status", "mijn-planning", "melding", "handtekening", "berichten", "foto", "logo", "beheerpw", "opschonen"]) {
   app.http(`planning-${r}`, { route: r, methods: ["GET", "POST"], authLevel: "anonymous", handler });
 }

@@ -107,6 +107,12 @@ code{background:var(--sunk);padding:2px 6px;border-radius:5px;font-size:14px}
 .acts.three{grid-template-columns:1fr 1fr}
 .acts.three .ok{grid-column:1/-1}
 .row2{display:flex;gap:18px;flex-wrap:wrap}
+.small{font-size:13px;margin:4px 0}
+.muted{color:var(--muted,#767a80)}
+.sign{display:grid;gap:10px}
+.signlbl{display:grid;gap:4px;font-size:13px}
+.signlbl input{border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:var(--surface)}
+#signpad{width:100%;height:160px;border:1px solid var(--line);border-radius:10px;background:#fff;touch-action:none;display:block}
 .big{border:0;border-radius:12px;padding:14px;font:600 18px var(--f-disp);letter-spacing:.03em;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px}
 .big.ok{background:var(--ok);color:#fff}
 .big.alt{background:var(--sunk);color:var(--ink);font-size:16px;padding:14px 12px}
@@ -187,13 +193,20 @@ const IC={check:'<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d=
   warn:'<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2 14.5 13.5h-13z"/><path d="M8 6.5v3M8 11.6v.1"/></g></svg>',
   note:'<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/></g></svg>',
   nav:'<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M14 2 2 7.2l5 1.8 1.8 5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>'};
+/* Handtekening voor gereed melden, zie carHtml()/doSign()/doSkipSign()/report() hieronder en /melding
+   in api/src/functions/planning.mjs (die dezelfde tekst nogmaals vastlegt, los van wat de client
+   meestuurt, zodat de bevestigde tekst niet via de client te wijzigen is). Kan de klant niet
+   ondertekenen (niet aanwezig, weigert, geen bevoegde contactpersoon), dan kan er alsnog gereed gemeld
+   worden met een verplichte reden — zie REDENEN_GEEN_HANDTEKENING. */
+const AKKOORDTEKST='Met mijn handtekening bevestig ik dat de op deze werkbon vermelde werkzaamheden en eventuele opmerkingen met mij zijn doorgenomen.';
+const REDENEN_GEEN_HANDTEKENING=['Klant niet aanwezig','Klant weigert te tekenen','Geen bevoegde contactpersoon aanwezig','Anders'];
 
 /* Verbinding: op de eigen site via /api, anders (bijv. als voorbeeld in Claude) met fictieve gegevens */
 const API=(()=>{try{return !window.claude&&/^https?:$/.test(location.protocol)}catch(e){return false}})();
 let TOK='';
 try{TOK=new URLSearchParams(location.search).get('t')||localStorage.getItem('wasroute.tok')||'';if(TOK&&TOK!=='demo')localStorage.setItem('wasroute.tok',TOK)}catch(e){try{TOK=new URLSearchParams(location.search).get('t')||''}catch(x){}}
 const DEMO=!API||TOK==='demo';
-const S={date:TODAY,data:null,dates:[],loading:false,err:'',form:null,view:'plan',msgs:[],msgDraft:''};
+const S={date:TODAY,data:null,dates:[],loading:false,err:'',form:null,view:'plan',msgs:[],msgDraft:'',pendingNote:''};
 const QKEY='wasroute.queue';
 const getQ=()=>{try{return JSON.parse(localStorage.getItem(QKEY)||'[]')}catch(e){return[]}};
 const setQ=q=>{try{localStorage.setItem(QKEY,JSON.stringify(q))}catch(e){}};
@@ -244,14 +257,67 @@ async function flush(){
   setQ(left);
   if(left.length<q.length&&S.data){for(const it of q)if(!left.includes(it)&&it.date===S.date&&S.data.status[it.jobId])S.data.status[it.jobId].pending=false;if(!S.form)render();toast('Wachtende meldingen zijn verstuurd.')}
 }
-async function report(jobId,st,reason,note){
-  const at=new Date().toISOString(),item={date:S.date,jobId,st,reason:reason||'',note:note||'',at};
-  if(st==='open')delete S.data.status[jobId];else S.data.status[jobId]={st,at,reason:item.reason,note:item.note,pending:!DEMO};
+/* extra: {signature} (ondertekend), {skipHandtekening:true} (gereed zonder handtekening, met reason/note
+   als reden/toelichting), {noteOnly:true} (alleen de notitie bijwerken op een al gereed gemelde afspraak —
+   laat een bestaande handtekening/reden ongemoeid), of niets (issue/open, ongewijzigd). */
+async function report(jobId,st,reason,note,extra){
+  extra=extra||{};
+  const at=new Date().toISOString(),item={date:S.date,jobId,st,reason:reason||'',note:note||'',at,...extra};
+  if(st==='open')delete S.data.status[jobId];
+  else{
+    const prev=(S.data.status[jobId])||{};
+    const noteOnly=!!extra.noteOnly;
+    S.data.status[jobId]={
+      st,at,
+      reason:noteOnly?(prev.reason||''):(reason||''),
+      note:note||'',
+      signature:noteOnly?prev.signature:extra.signature,
+      ondertekend:st==='done'?(noteOnly?prev.ondertekend:!!extra.signature):undefined,
+      pending:!DEMO,
+    };
+  }
   if(DEMO)DEMO_ST[S.date]=S.data.status;
-  S.form=null;render();
+  S.form=null;S.mode=null;S.pendingNote='';render();
   const ok=await post(item);
   if(ok){if(S.data.status[jobId])S.data.status[jobId].pending=false;render()}
   else{setQ(getQ().filter(q=>!(q.jobId===jobId&&q.date===item.date)).concat(item));toast('Geen verbinding. De melding wordt verstuurd zodra je weer online bent.')}
+}
+
+/* ---------- handtekening bij gereed melden, zie carHtml() (modi 'sign'/'geensign'/'note') ---------- */
+let SIGN_DRAWN=false;
+function initSignPad(){
+  const c=$('#signpad');if(!c)return;
+  const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
+  ctx.lineWidth=2.4;ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#111';
+  SIGN_DRAWN=false;
+  let drawing=false;
+  const pos=e=>{const r=c.getBoundingClientRect();return[(e.clientX-r.left)*(c.width/r.width),(e.clientY-r.top)*(c.height/r.height)]};
+  const start=e=>{drawing=true;SIGN_DRAWN=true;const[x,y]=pos(e);ctx.beginPath();ctx.moveTo(x,y);c.setPointerCapture(e.pointerId)};
+  const move=e=>{if(!drawing)return;const[x,y]=pos(e);ctx.lineTo(x,y);ctx.stroke()};
+  const stop=()=>{drawing=false};
+  c.onpointerdown=e=>{e.preventDefault();start(e)};c.onpointermove=move;c.onpointerup=stop;c.onpointercancel=stop;c.onpointerleave=stop;
+}
+function clearSignPad(){const c=$('#signpad');if(!c)return;const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);SIGN_DRAWN=false}
+async function doSign(jobId){
+  const naam=(($('#signName')||{}).value||'').trim();
+  if(!naam){toast('Vul de naam van de ondertekenaar in.');return}
+  if(!SIGN_DRAWN){toast('Laat de klant hierboven met de vinger of muis ondertekenen.');return}
+  const c=$('#signpad');let tz='';try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){}
+  const signature={name:naam,img:c.toDataURL('image/png'),tz};
+  await report(jobId,'done','',S.pendingNote||'',{signature});
+}
+/* Gereed melden zonder handtekening (klant niet aanwezig/weigert/geen bevoegde contactpersoon/anders) */
+async function doSkipSign(jobId){
+  const reden=(document.querySelector('input[name="geenreden"]:checked')||{}).value||'';
+  const toelichting=(($('#geennote')||{}).value||'').trim();
+  if(!reden){toast('Kies een reden.');return}
+  if(reden==='Anders'&&!toelichting){toast("Geef bij 'Anders' een toelichting.");return}
+  await report(jobId,'done',reden,toelichting||S.pendingNote||'',{skipHandtekening:true});
+}
+/* Notitie bijwerken op een al gereed gemelde afspraak (ondertekend of niet): geen nieuwe handtekening nodig */
+async function saveNoteOnly(jobId){
+  const note=(($('#note')||{}).value||'').trim();
+  await report(jobId,'done','',note,{noteOnly:true});
 }
 
 /* ---------- berichten van en naar de planner ---------- */
@@ -344,12 +410,33 @@ function takePhoto(id){
   inp.click();
 }
 
-function carHtml(j,st){
+function carHtml(j,st,contact){
   const s=st[j.id];
   let act;
-  if(S.form===j.id&&S.mode==='note'){
+  const alGereed=s&&s.st==='done';
+  if(S.form===j.id&&S.mode==='note'&&alGereed){
+    /* Notitie wijzigen op een afspraak die al gereed gemeld is (ondertekend of niet): dit is een
+       interne notitie-aanpassing en vereist geen nieuwe handtekening, zie saveNoteOnly(). */
+    act=`<textarea id="note" placeholder="Opmerking voor de planner, bijv. lichte kras linksvoor of extra vuil interieur">${esc(s.note||'')}</textarea>
+      <div class="acts"><button class="big ok" data-act="savenote" data-id="${esc(j.id)}">${IC.check} Opmerking opslaan</button><button class="big alt" data-act="cancel">Annuleren</button></div>`;
+  }else if(S.form===j.id&&S.mode==='note'){
     act=`<textarea id="note" placeholder="Opmerking voor de planner, bijv. lichte kras linksvoor of extra vuil interieur">${esc(s&&s.note||'')}</textarea>
-      <div class="acts"><button class="big ok" data-act="sendnote" data-id="${esc(j.id)}">${IC.check} Gereed met opmerking</button><button class="big alt" data-act="cancel">Annuleren</button></div>`;
+      <div class="acts"><button class="big ok" data-act="notesign" data-id="${esc(j.id)}">${IC.check} Gereed met opmerking</button><button class="big alt" data-act="cancel">Annuleren</button></div>`;
+  }else if(S.form===j.id&&S.mode==='sign'){
+    act=`<div class="sign"><p class="note">${esc(AKKOORDTEKST)}</p>
+      <label class="signlbl">Naam ondertekenaar<input id="signName" type="text" value="${esc(contact||'')}" placeholder="Naam van de klant" maxlength="120" autocomplete="off"></label>
+      <canvas id="signpad" width="600" height="220" aria-label="Teken hier uw handtekening"></canvas>
+      <div class="row2"><button type="button" class="linkbtn" data-act="signclear">Opnieuw beginnen</button></div>
+      <div class="acts"><button class="big ok" data-act="signok" data-id="${esc(j.id)}">${IC.check} Bevestigen en gereed melden</button><button class="big alt" data-act="cancel">Annuleren</button></div>
+      <button type="button" class="linkbtn" data-act="geensign" data-id="${esc(j.id)}" style="justify-self:center">Niet mogelijk om te laten ondertekenen</button></div>`;
+  }else if(S.form===j.id&&S.mode==='geensign'){
+    /* Gereed melden zonder handtekening: klant niet aanwezig/weigert/geen bevoegde contactpersoon. De
+       werkbon krijgt dan status "Gereed, niet ondertekend" i.p.v. gewoon "Gereed" — zie doSkipSign(). */
+    act=`<div class="sign">
+      <div class="reasons" role="radiogroup" aria-label="Waarom kan er niet ondertekend worden?">${REDENEN_GEEN_HANDTEKENING.map((r,i)=>`<label><input type="radio" name="geenreden" value="${esc(r)}"${i===0?' checked':''}> ${esc(r)}</label>`).join('')}</div>
+      <textarea id="geennote" placeholder="Toelichting (verplicht bij 'Anders')">${esc(S.pendingNote||'')}</textarea>
+      <div class="acts"><button class="big ok" data-act="skipsignok" data-id="${esc(j.id)}">${IC.check} Gereed melden (niet ondertekend)</button><button class="big alt" data-act="cancel">Annuleren</button></div>
+      <button type="button" class="linkbtn" data-act="signagain" data-id="${esc(j.id)}" style="justify-self:center">Toch laten ondertekenen</button></div>`;
   }else if(S.form===j.id){
     act=`<div class="reasons" role="radiogroup" aria-label="Wat is er aan de hand?">${redenen().map((r,i)=>`<label><input type="radio" name="rs" value="${esc(r)}"${i===0?' checked':''}> ${esc(r)}</label>`).join('')}</div>
       <textarea id="note" placeholder="Toelichting (optioneel)"></textarea>
@@ -357,7 +444,9 @@ function carHtml(j,st){
   }else if(!s){
     act=`<div class="acts three"><button class="big ok" data-act="done" data-id="${esc(j.id)}">${IC.check} Gereed</button><button class="big alt" data-act="note" data-id="${esc(j.id)}">${IC.note} Opmerking</button><button class="big alt" data-act="issue" data-id="${esc(j.id)}">${IC.warn} Probleem</button></div>${fotoBtn(j)}`;
   }else if(s.st==='done'){
-    act=`<div class="state ok">${IC.check} Gereed om ${esc(hhmm(s.at))}${s.pending?' <small>wordt verstuurd…</small>':''}</div>${s.note?`<p class="note"><b>Jouw opmerking:</b> ${esc(s.note)}</p>`:''}<div class="row2"><button class="linkbtn" data-act="note" data-id="${esc(j.id)}">${s.note?'Opmerking wijzigen':'Opmerking toevoegen'}</button><button class="linkbtn" data-act="undo" data-id="${esc(j.id)}">Ongedaan maken</button></div>${fotoBtn(j)}`;
+    const ondertekenLabel=s.signature?`<p class="small muted">Ondertekend door ${esc(s.signature.name||'')}</p>`
+      :s.ondertekend===false?`<p class="small muted">Niet ondertekend${s.reason?': '+esc(s.reason):''}</p>`:'';
+    act=`<div class="state ok">${IC.check} Gereed om ${esc(hhmm(s.at))}${s.pending?' <small>wordt verstuurd…</small>':''}</div>${ondertekenLabel}${s.note?`<p class="note"><b>Jouw opmerking:</b> ${esc(s.note)}</p>`:''}<div class="row2"><button class="linkbtn" data-act="note" data-id="${esc(j.id)}">${s.note?'Opmerking wijzigen':'Opmerking toevoegen'}</button><button class="linkbtn" data-act="undo" data-id="${esc(j.id)}">Ongedaan maken</button></div>${fotoBtn(j)}`;
   }else{
     act=`<div class="state bad">${IC.warn} ${esc(s.reason||'Probleem gemeld')}${s.pending?' <small>wordt verstuurd…</small>':''}</div>${s.note?`<p class="note">${esc(s.note)}</p>`:''}<button class="linkbtn" data-act="undo" data-id="${esc(j.id)}">Ongedaan maken</button>`;
   }
@@ -374,7 +463,7 @@ function visitHtml(v,st){
       ${v.info?`<div class="info"><b>Locatie-info</b>${esc(v.info)}</div>`:''}
       ${v.custNote?`<div class="info"><b>Opmerking klant</b>${esc(v.custNote)}</div>`:''}
       ${v.contact||v.phone||v.login?`<div class="contact">${v.contact?`<span>${esc(v.contact)}</span>`:''}${v.phone?`<a href="tel:${esc(tel)}">${esc(v.phone)}</a>`:''}${v.login?`<span>Toegang <code>${esc(v.login)}</code> <button class="minibtn" data-act="copy" data-v="${esc(v.login)}">Kopieer</button></span>`:''}</div>`:''}
-      <ul class="cars">${v.jobs.map(j=>carHtml(j,st)).join('')}</ul>
+      <ul class="cars">${v.jobs.map(j=>carHtml(j,st,v.contact)).join('')}</ul>
       <a class="navbtn" href="${esc(mapsUrl(v))}" target="_blank" rel="noopener">${IC.nav} Navigeer naar ${esc(v.city||'locatie')}</a>
     </div></li>`;
 }
@@ -402,6 +491,7 @@ function render(){
     :e.k==='end'?`<li class="ev"><time>${esc(e.t)}</time>Terug op standplaats${r.km?` · ${esc(r.km)} km vandaag`:''}</li>`
     :visitHtml(e.v,st)).join('')}</ol><button class="refresh" data-act="reload">Planning verversen</button>`;
   a.innerHTML=h;
+  if(S.form&&S.mode==='sign')initSignPad();
 }
 
 /* ---------- acties ---------- */
@@ -416,11 +506,17 @@ document.addEventListener('click',e=>{
     case'plan':{const ta=$('#rtext');if(ta)S.msgDraft=ta.value;S.view='plan';render();window.scrollTo(0,0);break}
     case'mread':markRead([id]).then(render);break;
     case'rsend':sendReply();break;
-    case'done':report(id,'done');break;
+    case'done':S.pendingNote='';S.form=id;S.mode='sign';render();break;
     case'issue':S.form=id;S.mode='issue';render();break;
     case'note':S.form=id;S.mode='note';render();{const t=$('#note');if(t){t.focus();t.setSelectionRange(t.value.length,t.value.length)}}break;
-    case'sendnote':report(id,'done','',($('#note')||{}).value||'');break;
-    case'cancel':S.form=null;render();break;
+    case'savenote':saveNoteOnly(id);break;
+    case'notesign':S.pendingNote=($('#note')||{}).value||'';S.form=id;S.mode='sign';render();break;
+    case'signok':doSign(id);break;
+    case'signclear':clearSignPad();break;
+    case'geensign':S.form=id;S.mode='geensign';render();break;
+    case'signagain':S.form=id;S.mode='sign';render();break;
+    case'skipsignok':doSkipSign(id);break;
+    case'cancel':S.form=null;S.mode=null;S.pendingNote='';render();break;
     case'sendissue':{const r=(document.querySelector('input[name="rs"]:checked')||{}).value||'Probleem';report(id,'issue',r,($('#note')||{}).value||'');break}
     case'undo':report(id,'open');break;
     case'copy':{const v=el.dataset.v;try{navigator.clipboard.writeText(v).then(()=>toast('Gekopieerd'),()=>toast(v))}catch(x){toast(v)}break}

@@ -13,6 +13,7 @@ const { resetBlobs, blobKeys } = await import("../server/fakes/storage-blob.mjs"
 await import("../../api/src/functions/planning.mjs");
 
 const route = (naam) => ROUTES.find((r) => r.name === `planning-${naam}`);
+const PNG_1PX = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const req = (method, path, body, pw = "geheim") => ({
   method,
   url: "http://localhost/api/" + path,
@@ -29,13 +30,13 @@ async function zetVoorbeelddataNeer() {
     tokens: [{ token: "tok00000000000000000", wid: "w1", name: "Robin" }],
     days: [{ date: "2026-11-17", routes: [{ worker: { id: "w1" }, visits: [{ jobs: [{ id: "j1" }] }] }] }],
   }));
-  await route("melding").handler(req("POST", "melding", { t: "tok00000000000000000", date: "2026-11-17", jobId: "j1", st: "done" }));
+  await route("melding").handler(req("POST", "melding", { t: "tok00000000000000000", date: "2026-11-17", jobId: "j1", st: "done", signature: { name: "Klant", img: `data:image/png;base64,${PNG_1PX}` } }));
   await route("berichten").handler(req("POST", "berichten", { action: "send", wids: ["w1"], text: "Hoi", urgent: false }));
 }
 
-test("wist token/route/status/msg/pod, en niets daarbuiten", async () => {
+test("wist token/route/status/msg/pod/sig, en niets daarbuiten", async () => {
   await zetVoorbeelddataNeer();
-  // Iets buiten de vijf voorvoegsels, als controle dat opschonen niet overijverig is.
+  // Iets buiten de zes voorvoegsels, als controle dat opschonen niet overijverig is.
   const { getStore } = await import("../../api/src/lib/store.mjs");
   await getStore({ name: "wasroute" }).setJSON("anders/behouden", { x: 1 });
 
@@ -44,6 +45,7 @@ test("wist token/route/status/msg/pod, en niets daarbuiten", async () => {
   assert.ok(voor.some((k) => k.startsWith("route/")));
   assert.ok(voor.some((k) => k.startsWith("status/")));
   assert.ok(voor.some((k) => k.startsWith("msg/")));
+  assert.ok(voor.some((k) => k.startsWith("sig/")), "de ondertekening uit zetVoorbeelddataNeer() had een sig/-vermelding moeten achterlaten");
 
   const r = await route("opschonen").handler(req("POST", "opschonen"));
   assert.equal(r.status, 200);
@@ -51,8 +53,8 @@ test("wist token/route/status/msg/pod, en niets daarbuiten", async () => {
   assert.ok(r.jsonBody.verwijderd >= 3);
 
   const na = blobKeys("wasroute");
-  assert.ok(!na.some((k) => /^(token|route|status|msg|pod)\//.test(k)), "medewerker-app-data moet weg zijn: " + na);
-  assert.ok(na.includes("anders/behouden"), "een sleutel buiten de vijf voorvoegsels mag niet verdwijnen");
+  assert.ok(!na.some((k) => /^(token|route|status|msg|pod|sig)\//.test(k)), "medewerker-app-data moet weg zijn: " + na);
+  assert.ok(na.includes("anders/behouden"), "een sleutel buiten de zes voorvoegsels mag niet verdwijnen");
 });
 
 test("vereist het app-wachtwoord", async () => {

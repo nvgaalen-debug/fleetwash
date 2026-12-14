@@ -31,10 +31,16 @@ Een bezoek verplaatsen kan door het blok naar een andere medewerker te slepen. D
 - De dag heeft de markering **Handmatig aangepast** zolang er vastzettingen of handmatige wijzigingen op die dag staan.
 
 ## 5. Een nieuwe afspraak toevoegen
-Klik op **Nieuwe afspraak** en kies een van de drie opties:
-- **Automatisch plannen**: de app kiest de medewerker.
-- **Op de beste plek in de rit**: de afspraak komt op de plek met de minste extra reistijd, bij de gekozen medewerker. Hij wordt niet vastgezet.
-- **Op een gekozen tijd**: de afspraak wordt vastgezet op dat tijdstip bij de gekozen medewerker.
+Er zijn twee ingangen, en ze bepalen samen hoe de afspraak geplaatst wordt:
+
+**De knop "Nieuwe opdracht"** (boven de pagina Opdrachten, of in een lege dagplanning) opent meteen een leeg formulier. De app bepaalt zelf bij wie en waar de afspraak het beste past (zoals **Automatisch plannen**, zie punt 3) — er wordt niets vastgezet.
+
+**Rechtsklikken in de dagplanning** geeft fijnere keuzes bij één specifieke medewerker:
+- **Nieuwe afspraak op deze locatie** (rechtsklik op een bestaand bezoek): een extra klus aansluitend aan een bezoek dat er al staat, bij dezelfde medewerker.
+- **Nieuwe afspraak om \<tijd>** (rechtsklik op een leeg deel van de rij): wordt vastgezet op dat exacte tijdstip.
+- **Nieuwe afspraak op een ander tijdstip**: bij dezelfde medewerker, maar jij typt zelf de tijd in.
+- **Nieuwe afspraak voor \<naam>**: op de beste plek in de rit van die medewerker. Wordt niet vastgezet.
+- **Nieuwe afspraak, automatisch plannen**: hetzelfde als de knop "Nieuwe opdracht".
 
 Zoek je een klant of locatie die nog niet bestaat, gebruik dan **+ Nieuwe klant of locatie** in het zoekveld. Na opslaan keert de app terug naar je opdracht, met de ingevulde gegevens.
 
@@ -73,7 +79,22 @@ Onder Beheer > Planning en reistijd vink je de feestdagen aan waarop niemand wer
 ## 11. Archief
 Dagen die je niet meer nodig hebt, zet je in het **archief**. Gearchiveerde dagen tellen niet meer mee in de planning.
 
-## 12. Veelgestelde vragen
+## 12. Gereed melden, handtekening en werkbon
+De monteur rondt een klus af in de medewerker-app, op zijn eigen telefoon.
+
+**Gereed melden**
+- Bij elke klus staan drie knoppen: **Gereed**, **Opmerking** en **Probleem**.
+- Bij **Gereed** volgt een ondertekenscherm: de vaste akkoordtekst, een naam (vooraf ingevuld met de contactpersoon van de klant) en een tekenveld. Na **Bevestigen en gereed melden** staat de klus op "Gereed" met een handtekening.
+- Is er niemand om te laten tekenen? Dan kiest de monteur onderaan **Niet mogelijk om te laten ondertekenen** en een reden (Klant niet aanwezig / Klant weigert te tekenen / Geen bevoegde contactpersoon aanwezig / Anders, met verplichte toelichting). De klus komt dan op "Gereed, niet ondertekend" met die reden; dit blokkeert het gereed melden dus niet.
+- Een opmerking achteraf toevoegen of wijzigen op een al gereed gemelde klus vraagt niet opnieuw om een handtekening — de bestaande handtekening (of reden) blijft ongemoeid staan.
+
+**Wat de planner ziet**
+- Bij een gereed gemelde klus staat een ✍️-icoon (ondertekend) of een 📝-icoon (niet ondertekend, met reden) — zowel in de dagplanning als in het bezoek-overzicht. Klik erop voor de details: de handtekening, de naam en het moment van ondertekenen, en de klant-/opdrachtgegevens zoals die er op dat moment uitzagen. Een latere wijziging van de opdracht past dat niet met terugwerkende kracht aan.
+- Is een klus meerdere keren ondertekend (bijvoorbeeld na **Ongedaan maken** en opnieuw gereed melden), dan staat in hetzelfde scherm ook **Eerdere ondertekeningen**, elk met zijn eigen tijdstip en bevroren gegevens.
+- Vanuit dat scherm, of met hetzelfde icoon in de dagplanning of het bezoek-overzicht, download je de werkbon als PDF (**Download werkbon (PDF)**): klant- en opdrachtgegevens, de uitgevoerde werkzaamheden, de opmerking en de handtekening (of de reden waarom niet getekend is) met naam en datum/tijd.
+- Heeft de monteur een foto bij oplevering toegevoegd, dan staat er ook een 📷-icoon; klik erop om de foto's te bekijken.
+
+## 13. Veelgestelde vragen
 
 **Een afspraak wordt niet ingepland, terwijl medewerkers een lege agenda hebben.**
 Controleer of de dag de markering "Handmatig aangepast" heeft. Klik op **Automatisch plannen**. Blijft de afspraak onbemand, dan is er mogelijk geen medewerker die hem binnen de werktijd kan doen. Lees de reden in de opdrachtenlijst.

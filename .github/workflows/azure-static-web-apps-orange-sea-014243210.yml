@@ -28,8 +28,16 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: tests/package-lock.json
+          cache-dependency-path: |
+            tests/package-lock.json
+            api/package-lock.json
       - name: Testgereedschap installeren
+        run: npm ci
+      # De lokale testserver (tests/server/server.mjs) importeert api/src rechtstreeks, dus
+      # dependencies als pdfkit moeten ook hier echt geïnstalleerd zijn (niet alleen straks bij de
+      # Azure-deploy, die api/ los opnieuw bouwt).
+      - name: API-afhankelijkheden installeren
+        working-directory: api
         run: npm ci
       - name: Motortests (planningsregels en testsets)
         run: npm run motor

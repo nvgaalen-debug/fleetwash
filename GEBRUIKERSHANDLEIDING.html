@@ -77,6 +77,7 @@
     <li><a href="#import">Importeren uit Excel</a></li>
     <li><a href="#berichten">Berichten</a></li>
     <li><a href="#archief">Archief</a></li>
+    <li><a href="#werkbon">Gereed melden, handtekening en werkbon</a></li>
     <li><a href="#faq">Veelgestelde vragen</a></li>
   </ol>
 </nav>
@@ -127,11 +128,17 @@
 
 <section id="nieuw">
   <h2><span class="num">5</span>Een nieuwe afspraak toevoegen</h2>
-  <p>Klik op <span class="btn">Nieuwe afspraak</span> en kies een van de drie opties:</p>
+  <p>Er zijn twee ingangen, en ze bepalen samen hoe de afspraak geplaatst wordt.</p>
+  <h3>De knop "Nieuwe opdracht"</h3>
+  <p>Boven de pagina Opdrachten, of in een lege dagplanning. Opent meteen een leeg formulier. De app bepaalt zelf bij wie en waar de afspraak het beste past (zoals <strong>Automatisch plannen</strong>, zie punt 3) — er wordt niets vastgezet.</p>
+  <h3>Rechtsklikken in de dagplanning</h3>
+  <p>Geeft fijnere keuzes bij één specifieke medewerker:</p>
   <ul>
-    <li><strong>Automatisch plannen</strong>: de app kiest de medewerker.</li>
-    <li><strong>Op de beste plek in de rit</strong>: de afspraak komt op de plek met de minste extra reistijd, bij de gekozen medewerker. Hij wordt niet vastgezet.</li>
-    <li><strong>Op een gekozen tijd</strong>: de afspraak wordt vastgezet op dat tijdstip bij de gekozen medewerker.</li>
+    <li><strong>Nieuwe afspraak op deze locatie</strong> (rechtsklik op een bestaand bezoek): een extra klus aansluitend aan een bezoek dat er al staat, bij dezelfde medewerker.</li>
+    <li><strong>Nieuwe afspraak om &lt;tijd&gt;</strong> (rechtsklik op een leeg deel van de rij): wordt vastgezet op dat exacte tijdstip.</li>
+    <li><strong>Nieuwe afspraak op een ander tijdstip</strong>: bij dezelfde medewerker, maar jij typt zelf de tijd in.</li>
+    <li><strong>Nieuwe afspraak voor &lt;naam&gt;</strong>: op de beste plek in de rit van die medewerker. Wordt niet vastgezet.</li>
+    <li><strong>Nieuwe afspraak, automatisch plannen</strong>: hetzelfde als de knop "Nieuwe opdracht".</li>
   </ul>
   <p>Zoek je een klant of locatie die nog niet bestaat, gebruik dan <span class="btn">+ Nieuwe klant of locatie</span> in het zoekveld. Na opslaan keert de app terug naar je opdracht, met de ingevulde gegevens.</p>
 </section>
@@ -194,8 +201,27 @@
   <p>Dagen die je niet meer nodig hebt, zet je in het <strong>archief</strong>. Gearchiveerde dagen tellen niet meer mee in de planning.</p>
 </section>
 
+<section id="werkbon">
+  <h2><span class="num">12</span>Gereed melden, handtekening en werkbon</h2>
+  <p>De monteur rondt een klus af in de medewerker-app, op zijn eigen telefoon.</p>
+  <h3>Gereed melden</h3>
+  <ul>
+    <li>Bij elke klus staan drie knoppen: <span class="btn">Gereed</span>, <span class="btn">Opmerking</span> en <span class="btn">Probleem</span>.</li>
+    <li>Bij <span class="btn">Gereed</span> volgt een ondertekenscherm: de vaste akkoordtekst, een naam (vooraf ingevuld met de contactpersoon van de klant) en een tekenveld. Na <span class="btn">Bevestigen en gereed melden</span> staat de klus op "Gereed" met een handtekening.</li>
+    <li>Is er niemand om te laten tekenen? Dan kiest de monteur onderaan <span class="btn">Niet mogelijk om te laten ondertekenen</span> en een reden (Klant niet aanwezig / Klant weigert te tekenen / Geen bevoegde contactpersoon aanwezig / Anders, met verplichte toelichting). De klus komt dan op "Gereed, niet ondertekend" met die reden; dit blokkeert het gereed melden dus niet.</li>
+    <li>Een opmerking achteraf toevoegen of wijzigen op een al gereed gemelde klus vraagt niet opnieuw om een handtekening — de bestaande handtekening (of reden) blijft ongemoeid staan.</li>
+  </ul>
+  <h3>Wat de planner ziet</h3>
+  <ul>
+    <li>Bij een gereed gemelde klus staat een ✍️-icoon (ondertekend) of een 📝-icoon (niet ondertekend, met reden) — zowel in de dagplanning als in het bezoek-overzicht. Klik erop voor de details: de handtekening, de naam en het moment van ondertekenen, en de klant-/opdrachtgegevens zoals die er op dat moment uitzagen. Een latere wijziging van de opdracht past dat niet met terugwerkende kracht aan.</li>
+    <li>Is een klus meerdere keren ondertekend (bijvoorbeeld na <span class="btn">Ongedaan maken</span> en opnieuw gereed melden), dan staat in hetzelfde scherm ook <strong>Eerdere ondertekeningen</strong>, elk met zijn eigen tijdstip en bevroren gegevens.</li>
+    <li>Vanuit dat scherm, of met hetzelfde icoon in de dagplanning of het bezoek-overzicht, download je de werkbon als PDF (<span class="btn">Download werkbon (PDF)</span>): klant- en opdrachtgegevens, de uitgevoerde werkzaamheden, de opmerking en de handtekening (of de reden waarom niet getekend is) met naam en datum/tijd.</li>
+    <li>Heeft de monteur een foto bij oplevering toegevoegd, dan staat er ook een 📷-icoon; klik erop om de foto's te bekijken.</li>
+  </ul>
+</section>
+
 <section id="faq">
-  <h2><span class="num">12</span>Veelgestelde vragen</h2>
+  <h2><span class="num">13</span>Veelgestelde vragen</h2>
 
   <div class="faq">
     <h3>Een afspraak wordt niet ingepland, terwijl medewerkers een lege agenda hebben.</h3>
@@ -212,8 +238,6 @@
     <p>Waarschijnlijk heeft iemand anders tegelijk opgeslagen. Controleer de planning en voer je wijziging opnieuw in.</p>
   </div>
 </section>
-
-<div class="note"><strong>Let op</strong>De tekst is op basis van de vernieuwde planner geschreven en nog niet in de browser nagelopen. Controleer vooral de delen over pauzes en over <em>Vastzetten opheffen</em>.</div>
 
 <footer>Wasroute Planner · gebruikershandleiding</footer>
 

@@ -19,6 +19,7 @@
 //   GET  /api/berichten?t=<token>    medewerker: eigen berichten
 //   POST /api/berichten  { action: "send", wids, text, urgent, date, ref }   planner      (APP_PASSWORD)
 //                        { action: "seen", items: [{ wid, id }] }            planner      (APP_PASSWORD)
+//                        { action: "wis", van, tot }   planner: berichten van die datums verwijderen (APP_PASSWORD)
 //                        { t, action: "read", ids }                          medewerker
 //                        { t, action: "reply", text, ref }                   medewerker
 //   GET  /api/beheerpw       planner: checkt BEHEER_WACHTWOORD (apart, optioneel wachtwoord dat het
@@ -293,6 +294,25 @@ async function handler(req) {
       if (req.method !== "POST") return json({ error: "Alleen GET en POST zijn toegestaan." }, 405);
       const b = await req.json();
       const now = new Date().toISOString();
+
+      // planner: berichten wissen binnen een datumbereik (van t/m tot). Berichten vervallen sowieso
+      // vanzelf na KEEP_DAYS dagen (zie messagesFor hierboven); dit is voor wie ze eerder of gericht
+      // wil opruimen, net als "Foto's opschonen".
+      if (b.action === "wis") {
+        if (!plannerOk(req)) return json({ error: "Wachtwoord vereist." }, 401);
+        const van = b.van, tot = b.tot;
+        if (!isDate(van) || !isDate(tot) || van > tot) return json({ error: "Ongeldig datumbereik." }, 400);
+        const { blobs } = await store.list({ prefix: "msg/" });
+        let n = 0;
+        for (const bl of blobs || []) {
+          const m = await store.get(bl.key, { type: "json" });
+          const dag = String((m && m.at) || "").slice(0, 10);
+          if (!isDate(dag) || dag < van || dag > tot) continue;
+          await store.delete(bl.key);
+          n++;
+        }
+        return json({ ok: true, verwijderd: n });
+      }
 
       if (b.t) {
         const who = await worker(store, b.t);

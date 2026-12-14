@@ -53,8 +53,11 @@ function onClick(e){
     case'bcsend':bcSend(false);break;
     case'bctest':bcTest();break;
     case'emailsave':emailSettingsSave();break;
+    case'emailreminderssave':emailRemindersSave();break;
     case'emailtplsave':emailTemplateSave();break;
     case'emailtplpreview':emailTemplatePreview();break;
+    case'emailremtplsave':emailTemplateSave('reminder');break;
+    case'emailremtplpreview':emailTemplatePreview('reminder');break;
     case'emailsubtab':EMAIL_SUBTAB=el.dataset.v;render();break;
     case'emaillogoupload':emailLogoUpload();break;
     case'emaillogoremove':emailLogoRemove();break;
@@ -100,7 +103,7 @@ function onClick(e){
     case'archtoon':archiefToon();break;
     case'archsave':archiefTermijnOpslaan();break;
     case'archopruim':archiefOpruimen();break;
-    case'fotoswis':archiefFotosWissen();break;
+    case'fotoswis':archiefFotosWissen();break;case'berichtenwis':archiefBerichtenWissen();break;
     case'chatapply':chatApply(+el.dataset.m,+el.dataset.i);break;
     case'orsfetch':fetchORS(el.dataset.date?[el.dataset.date]:null);break;
     case'pdok':pdokImprove();break;

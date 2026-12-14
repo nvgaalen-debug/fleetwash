@@ -127,6 +127,13 @@ function archiefHtml(){
     <button class="btn" data-act="fotoswis">Foto's verwijderen</button>
   </div>
   <p class="small muted">Verwijdert alleen de foto's van de gekozen datums van de server. De planning en de meldingen blijven staan.</p>
+  <h3 style="margin:14px 0 6px">Berichten opschonen</h3>
+  <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+    <label class="fld"><span>Van</span><input id="berVan" type="date"></label>
+    <label class="fld"><span>Tot en met</span><input id="berTot" type="date"></label>
+    <button class="btn" data-act="berichtenwis">Berichten verwijderen</button>
+  </div>
+  <p class="small muted">Verwijdert de klantcommunicatie met medewerkers van de gekozen datums. Berichten vervallen sowieso automatisch na 30 dagen; dit is om ze eerder of gericht op te ruimen.</p>
   <h3 style="margin:14px 0 6px">Archief bekijken</h3>
   ${archiefViewerHtml()}`;
 }

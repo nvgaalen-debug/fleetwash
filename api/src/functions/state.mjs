@@ -72,6 +72,70 @@ export async function readState() {
   return { data: JSON.parse(text), version: Number(meta.version || 0) };
 }
 
+// writeState(data, expectedVersion): de kernlogica van PUT /api/state (chunken, wegschrijven onder
+// een eigen generatie, optimistic-concurrency-check op de metadata), los van het HTTP-verzoek zodat
+// zowel de handler hieronder als updateState() (voor server-side achtergrondtaken, zoals de
+// herinneringsmail-timer in reminders.mjs) 'm kunnen gebruiken.
+async function writeState(data, expectedVersion) {
+  const t = await table();
+  const text = JSON.stringify(data);
+  const count = Math.ceil(text.length / CHUNK);
+  if (count > MAX_CHUNKS) return { ok: false, status: 413, error: "Planning is te groot." };
+
+  let meta = null;
+  try {
+    meta = await t.getEntity(PK, META);
+  } catch (e) {
+    if (e.statusCode !== 404) return { ok: false, status: 502, error: "Kon de metadata niet lezen." };
+  }
+  const currentVersion = meta ? Number(meta.version || 0) : 0;
+  if (currentVersion !== expectedVersion) {
+    return { ok: false, status: 409, error: "Iemand anders heeft de planning al opgeslagen.", version: currentVersion };
+  }
+
+  const gen = newGen();
+  try {
+    await Promise.all(
+      Array.from({ length: count }, (_, i) =>
+        t.upsertEntity({ partitionKey: PK, rowKey: chunkKey(i, gen), d: text.slice(i * CHUNK, (i + 1) * CHUNK) }, "Replace")
+      )
+    );
+    const newMeta = { partitionKey: PK, rowKey: META, version: currentVersion + 1, chunks: count, gen, updatedAt: new Date().toISOString() };
+    if (meta) await t.updateEntity(newMeta, "Replace", { etag: meta.etag || "*" });
+    else await t.createEntity(newMeta);
+    if (meta) {
+      const oldCount = Number(meta.chunks || 0), oldGen = meta.gen;
+      for (let i = 0; i < oldCount; i++) await t.deleteEntity(PK, chunkKey(i, oldGen)).catch(() => {});
+    }
+  } catch (e) {
+    for (let i = 0; i < count; i++) await t.deleteEntity(PK, chunkKey(i, gen)).catch(() => {});
+    if (e.statusCode === 412 || e.statusCode === 409) {
+      return { ok: false, status: 409, error: "Iemand anders heeft de planning net opgeslagen.", version: currentVersion };
+    }
+    return { ok: false, status: 502, error: "Opslaan mislukt: " + String(e.message || e).slice(0, 200) };
+  }
+  return { ok: true, version: currentVersion + 1 };
+}
+
+// updateState(mutate): lees de huidige planning, laat mutate(data) 'm aanpassen (in-place of door een
+// nieuw object terug te geven; niets teruggeven of dezelfde data ongewijzigd laten slaat het schrijven
+// over) en schrijf terug, met een paar pogingen bij een 409 (iemand anders sloeg tegelijk op) — elke
+// hernieuwde poging leest opnieuw en past mutate() opnieuw toe, zodat die altijd op de actuele stand
+// werkt. Voor server-side achtergrondtaken (zie reminders.mjs) die geen HTTP-verzoek hebben; de
+// licentielimiet (controleerLimieten) geldt hier bewust niet — dit is geen door de gebruiker
+// geïnitieerde groei van de planning, maar een kleine, interne aanvulling (bijv. een logregel).
+export async function updateState(mutate, { pogingen = 5 } = {}) {
+  for (let i = 0; i < pogingen; i++) {
+    const { data, version } = await readState();
+    const next = mutate(data || {});
+    if (!next) return { ok: true, changed: false };
+    const r = await writeState(next, version);
+    if (r.ok) return { ok: true, changed: true, version: r.version };
+    if (r.status !== 409) return { ok: false, error: r.error };
+  }
+  return { ok: false, error: "Opslaan mislukt na meerdere pogingen (bleef conflicteren)." };
+}
+
 async function handler(req) {
   const pw = process.env.APP_PASSWORD;
   if (pw && req.headers.get("x-app-password") !== pw) return json({ error: "Wachtwoord vereist." }, 401);
@@ -106,60 +170,10 @@ async function handler(req) {
     const overschreden = controleerLimieten(body.data);
     if (overschreden) return json({ error: "Limiet van het abonnement overschreden.", overschreden }, 422);
 
-    const text = JSON.stringify(body.data);
-    const count = Math.ceil(text.length / CHUNK);
-    if (count > MAX_CHUNKS) return json({ error: "Planning is te groot." }, 413);
     const expected = Number(body.version || 0);
-
-    // Huidige metadata en versie controleren
-    let meta = null;
-    try {
-      meta = await t.getEntity(PK, META);
-    } catch (e) {
-      if (e.statusCode !== 404) return json({ error: "Kon de metadata niet lezen." }, 502);
-    }
-    const currentVersion = meta ? Number(meta.version || 0) : 0;
-    if (currentVersion !== expected) {
-      return json({ error: "Iemand anders heeft de planning al opgeslagen. Ververs de pagina.", version: currentVersion }, 409);
-    }
-
-    // Elke PUT-poging schrijft zijn stukken onder een eigen, unieke generatie weg (chunkKey(i, gen)) in
-    // plaats van de kale sleutel ("c0000", ...). Zonder dit zouden twee planners die (bijna) tegelijk
-    // opslaan dezelfde fysieke rijen overschrijven: de optimistic-concurrency-check hieronder (op de
-    // metadata-rij) voorkomt dan wel dat de VERLIEZENDE PUT een hogere versie claimt, maar diens
-    // stukken konden alsnog de WINNENDE PUT's data overschrijven (of andersom) — stille datacorruptie,
-    // ook al meldt de server netjes een 409. Met een eigen generatie per poging kan dat niet meer: de
-    // verliezer schrijft naar rijen die niemand ooit leest, en wordt hieronder (of bij een volgende PUT)
-    // gewoon opgeruimd.
-    const gen = newGen();
-    try {
-      // 1. Stukken van déze poging wegschrijven, onder de eigen generatie
-      await Promise.all(
-        Array.from({ length: count }, (_, i) =>
-          t.upsertEntity({ partitionKey: PK, rowKey: chunkKey(i, gen), d: text.slice(i * CHUNK, (i + 1) * CHUNK) }, "Replace")
-        )
-      );
-      // 2. Metadata bijwerken: dit is het punt waarop deze poging officieel "wint" of niet (etag-check).
-      //    Pas hierna is de nieuwe generatie zichtbaar voor lezers.
-      const newMeta = { partitionKey: PK, rowKey: META, version: currentVersion + 1, chunks: count, gen, updatedAt: new Date().toISOString() };
-      if (meta) await t.updateEntity(newMeta, "Replace", { etag: meta.etag || "*" });
-      else await t.createEntity(newMeta);
-      // 3. Pas ná het winnen: de stukken van de vórige generatie opruimen (best effort; een fout hier
-      //    kost alleen wat onbenutte opslag, nooit zichtbare data).
-      if (meta) {
-        const oldCount = Number(meta.chunks || 0), oldGen = meta.gen;
-        for (let i = 0; i < oldCount; i++) await t.deleteEntity(PK, chunkKey(i, oldGen)).catch(() => {});
-      }
-    } catch (e) {
-      // Verloren: onze zojuist weggeschreven stukken (generatie `gen`) opruimen — ze zijn nooit door de
-      // metadata aangewezen en dus nooit gelezen, maar laten liggen heeft geen zin.
-      for (let i = 0; i < count; i++) await t.deleteEntity(PK, chunkKey(i, gen)).catch(() => {});
-      if (e.statusCode === 412 || e.statusCode === 409) {
-        return json({ error: "Iemand anders heeft de planning net opgeslagen. Ververs de pagina.", version: currentVersion }, 409);
-      }
-      return json({ error: "Opslaan mislukt: " + String(e.message || e).slice(0, 200) }, 502);
-    }
-    return json({ version: currentVersion + 1 });
+    const r = await writeState(body.data, expected);
+    if (!r.ok) return json({ error: r.error + (r.status === 409 ? " Ververs de pagina." : ""), ...(r.version != null ? { version: r.version } : {}) }, r.status);
+    return json({ version: r.version });
   }
 
   return json({ error: "Alleen GET en PUT zijn toegestaan." }, 405);

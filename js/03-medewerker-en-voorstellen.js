@@ -507,6 +507,19 @@ async function archiefFotosWissen(){
     const j=await r.json();toast(`${j.verwijderd} foto's verwijderd.`,6000);
   }catch(e){toast('Foto\'s niet verwijderd.')}
 }
+/* Berichten (klantcommunicatie met medewerkers) wissen binnen een datumbereik, op verzoek van de
+   planner. Berichten vervallen sowieso vanzelf na 30 dagen; dit is voor wie ze eerder wil opruimen. */
+async function archiefBerichtenWissen(){
+  const van=($('#berVan')||{}).value,tot=($('#berTot')||{}).value;
+  if(!van||!tot){toast('Kies een begin- en einddatum.');return}
+  if(van>tot){toast('"Van" moet voor of op "Tot en met" liggen.');return}
+  if(!confirm(`Alle berichten van ${van} t/m ${tot} verwijderen? Dit kan niet ongedaan worden gemaakt.`))return;
+  try{
+    const r=await fetch('/api/berichten',{method:'POST',headers:{'content-type':'application/json','x-app-password':getPw()},body:JSON.stringify({action:'wis',van,tot})});
+    if(!r.ok){toast(r.status===401?'Wachtwoord klopt niet.':'Berichten niet verwijderd.');return}
+    const j=await r.json();toast(`${j.verwijderd} berichten verwijderd.`,6000);
+  }catch(e){toast('Berichten niet verwijderd.')}
+}
 /* Foto bij oplevering van één afspraak bekijken (proof of delivery) */
 async function showFoto(date,id){
   const hdr={'x-app-password':getPw()};

@@ -62,6 +62,28 @@ const EMAIL_DEFAULT_TPL={subject:'Bevestiging afspraak {datum}',
 </td></tr>
 </table>`};
 function emailTpl(){return(D.emailTemplates&&D.emailTemplates.confirmation)||EMAIL_DEFAULT_TPL}
+// Herinneringsmail (Fase 2): eigen sjabloon, met dezelfde tokens als de bevestiging. Het versturen
+// zelf gebeurt niet hier maar server-side (api/src/functions/reminders.mjs, een tijdgestuurde
+// functie zonder browser), vandaar dat dat bestand een eigen (identieke) kopie van dit standaard-
+// sjabloon en de {token}-vervanging heeft — zie de toelichting bovenaan reminders.mjs.
+const EMAIL_REMINDER_DEFAULT_TPL={subject:'Herinnering: uw afspraak op {datum}',
+  body:`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1a1a1a">
+<tr><td style="background:{accent};color:#ffffff;padding:18px 24px;border-radius:8px 8px 0 0;font-size:17px;font-weight:bold">{logo}{bedrijf}</td></tr>
+<tr><td style="border:1px solid #e3e3e3;border-top:none;border-radius:0 0 8px 8px;padding:24px">
+<p style="margin:0 0 16px">Beste {klant},</p>
+<p style="margin:0 0 18px">Een korte herinnering aan uw afspraak:</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f7f8;border-radius:6px;margin:0 0 20px">
+<tr><td style="padding:16px 18px;line-height:1.6">
+<b>Datum:</b> {datum}<br>
+<b>Tijd:</b> rond {tijd}<br>
+<b>Adres:</b> {adres}
+</td></tr>
+</table>
+<p style="margin:0 0 20px">Heeft u vragen of wilt u de afspraak wijzigen? Neem dan gerust contact met ons op.</p>
+<p style="margin:0">Met vriendelijke groet,<br>{bedrijf}</p>
+</td></tr>
+</table>`};
+function emailTplReminder(){return(D.emailTemplates&&D.emailTemplates.reminder)||EMAIL_REMINDER_DEFAULT_TPL}
 // Voor platte tekst (onderwerp e.d.): token vervangen door de rauwe waarde.
 function emailSubst(s,data){return String(s||'').replace(/\{(\w+)\}/g,(m,k)=>data[k]!=null&&data[k]!==''?String(data[k]):m)}
 // Voor het HTML-sjabloon: de sjabloontekst zelf blijft intacte HTML, maar elke ingevulde waarde
@@ -71,6 +93,15 @@ function emailSubst(s,data){return String(s||'').replace(/\{(\w+)\}/g,(m,k)=>dat
 function emailSubstHtml(s,data){return String(s||'').replace(/\{(\w+)\}/g,(m,k)=>k==='logo'?String(data.logo||''):(data[k]!=null&&data[k]!==''?esc(String(data[k])):m))}
 // Beste-poging platte-tekstversie van het HTML-sjabloon, als fallback voor mailclients zonder HTML.
 function emailHtmlToText(html){return String(html||'').replace(/<br\s*\/?>/gi,'\n').replace(/<\/p>/gi,'\n\n').replace(/<[^>]+>/g,'').replace(/&nbsp;/gi,' ').replace(/&amp;/gi,'&').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/\n{3,}/g,'\n\n').trim()}
+// Het exacte, bevestigde beginmoment van een afspraak, als harde (DST-veilige) UTC-waarde — nodig
+// omdat de herinneringsmail server-side wordt verstuurd (reminders.mjs), zonder toegang tot de
+// ritsimulatie die hier in de browser bepaalt wanneer een klus precies begint. timeLabel is de tekst
+// die de klant al te zien kreeg (bijv. "10:00–11:00"); t2m() leest daar het beginuur uit.
+function localDateTime(dateStr,minutes){
+  const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr||'');if(!m||minutes==null)return null;
+  const mm=Math.round(minutes);
+  return new Date(+m[1],+m[2]-1,+m[3],Math.floor(mm/60),((mm%60)+60)%60).toISOString();
+}
 function emailKey(ids){return ids.slice().sort().join(',')}
 function lastEmailLog(ids){return(D.emailLog||[]).filter(x=>x.jobKey===emailKey(ids)).sort((a,b)=>b.sentAt-a.sentAt)[0]}
 function emailLogAdd(rec){D.emailLog=(D.emailLog||[]).filter(x=>x.id!==rec.id).concat(rec);if(D.emailLog.length>500)D.emailLog=D.emailLog.slice(-500);save()}
@@ -121,16 +152,31 @@ function emailBoxHtml(){
       <label class="fld"><span>Antwoordadres</span><input id="email_replyTo" type="email" value="${esc(es.replyTo||'')}" placeholder="optioneel"></label>
     </div>
     <div class="row" style="margin-bottom:16px"><button class="btn sm primary" data-act="emailsave">Instellingen opslaan</button></div>
+    <h3 style="margin:14px 0 6px;font-size:15px">Herinneringsmail</h3>
+    <p class="hint" style="margin:0 0 8px">Stuurt automatisch een herinnering vóór een bevestigde afspraak — alleen voor afspraken die al eerder een (gelukte) bevestigingsmail kregen. Sjabloon staat bij het tabblad Sjablonen.</p>
+    <label class="row" style="align-items:center;gap:8px;margin-bottom:10px"><input type="checkbox" id="email_reminderOn"${es.reminderEnabled?' checked':''}><span>Herinneringsmail versturen</span></label>
+    <div class="settings">
+      <label class="fld"><span>Aantal uren van tevoren</span><input id="email_reminderHours" type="number" min="1" max="336" step="1" value="${esc(es.reminderHours||24)}"><small class="muted">Bijv. 24 (een dag) of 48 (twee dagen) van tevoren.</small></label>
+    </div>
+    <div class="row" style="margin-bottom:16px"><button class="btn sm primary" data-act="emailreminderssave">Herinneringsmail opslaan</button></div>
     <h3 style="margin:14px 0 6px;font-size:15px">Testmail</h3>
     <div class="row" style="align-items:center"><input id="email_testto" type="email" class="mini" placeholder="jouw@adres.nl" style="min-width:220px">
       <button class="btn sm" data-act="emailtest"${SERVER?'':' disabled title="Werkt op een gehoste versie van deze app"'}>${I.send} Testmail versturen</button></div>`;
+  const remTpl=emailTplReminder();
   const sjablonenTab=`<h3 style="margin:0 0 6px;font-size:15px">Afspraakbevestiging</h3>
     <p class="hint" style="margin:0 0 8px">Tokens die worden ingevuld: <code>{klant}</code> <code>{datum}</code> <code>{tijd}</code> <code>{adres}</code> <code>{bedrijf}</code> <code>{logo}</code>. Het bericht is HTML — eenvoudige opmaak zoals <code>&lt;b&gt;</code>, <code>&lt;br&gt;</code>, <code>&lt;p&gt;</code> en <code>&lt;a href="..."&gt;</code> werkt. <code>{logo}</code> wordt het logo-plaatje (of niets, als er geen logo is ingesteld bij Instellingen) — zelf geen tags omheen zetten.</p>
     <div class="settings">
       <label class="fld wide"><span>Onderwerp</span><input id="email_tpl_subject" value="${esc(tpl.subject)}"></label>
       <label class="fld wide"><span>Bericht (HTML)</span><textarea id="email_tpl_body" rows="8" style="font-family:monospace">${esc(tpl.body)}</textarea></label>
     </div>
-    <div class="row" style="margin-bottom:16px"><button class="btn sm primary" data-act="emailtplsave">Sjabloon opslaan</button><button class="btn sm" data-act="emailtplpreview">Voorbeeld</button></div>`;
+    <div class="row" style="margin-bottom:16px"><button class="btn sm primary" data-act="emailtplsave">Sjabloon opslaan</button><button class="btn sm" data-act="emailtplpreview">Voorbeeld</button></div>
+    <h3 style="margin:18px 0 6px;font-size:15px">Herinnering</h3>
+    <p class="hint" style="margin:0 0 8px">Zelfde tokens als hierboven. Aan/uit en het aantal uren van tevoren staan bij het tabblad Instellingen.</p>
+    <div class="settings">
+      <label class="fld wide"><span>Onderwerp</span><input id="email_rem_subject" value="${esc(remTpl.subject)}"></label>
+      <label class="fld wide"><span>Bericht (HTML)</span><textarea id="email_rem_body" rows="8" style="font-family:monospace">${esc(remTpl.body)}</textarea></label>
+    </div>
+    <div class="row" style="margin-bottom:16px"><button class="btn sm primary" data-act="emailremtplsave">Sjabloon opslaan</button><button class="btn sm" data-act="emailremtplpreview">Voorbeeld</button></div>`;
   return nav+(tab==='sjablonen'?sjablonenTab:instellingenTab);
 }
 function emailSettingsSave(){
@@ -139,6 +185,13 @@ function emailSettingsSave(){
   // emailLogoRemove) — met Object.assign blijven ze overeind bij het opslaan van de overige velden.
   D.settings.email=Object.assign({},D.settings.email,{from:v('#email_from'),fromName:v('#email_fromName'),replyTo:v('#email_replyTo')});
   save();render();toast('E-mailinstellingen opgeslagen.');
+}
+function emailRemindersSave(){
+  const on=!!($('#email_reminderOn')||{}).checked;
+  let uren=parseInt(($('#email_reminderHours')||{}).value,10);
+  if(!Number.isFinite(uren)||uren<1)uren=24;
+  D.settings.email=Object.assign({},D.settings.email,{reminderEnabled:on,reminderHours:uren});
+  save();render();toast('Herinneringsmail-instellingen opgeslagen.');
 }
 // Een logo wordt verkleind naar hoogte maxH en als PNG (dus met transparantie) geüpload naar
 // /api/logo (Blob Storage) — zie api/src/functions/planning.mjs. Dezelfde canvas-aanpak als
@@ -172,10 +225,12 @@ async function emailLogoRemove(){
     save();render();toast('Logo verwijderd.');
   }catch(e){toast('Verwijderen mislukt: '+apiErr(e))}
 }
-function emailTemplateSave(){
-  const subject=($('#email_tpl_subject')||{}).value,body=($('#email_tpl_body')||{}).value;
+function emailTemplateSave(which){
+  const isRem=which==='reminder';
+  const subject=($(isRem?'#email_rem_subject':'#email_tpl_subject')||{}).value,body=($(isRem?'#email_rem_body':'#email_tpl_body')||{}).value;
+  const dflt=isRem?EMAIL_REMINDER_DEFAULT_TPL:EMAIL_DEFAULT_TPL;
   D.emailTemplates=D.emailTemplates||{};
-  D.emailTemplates.confirmation={subject:(subject||'').trim()||EMAIL_DEFAULT_TPL.subject,body:(body||'').trim()||EMAIL_DEFAULT_TPL.body};
+  D.emailTemplates[isRem?'reminder':'confirmation']={subject:(subject||'').trim()||dflt.subject,body:(body||'').trim()||dflt.body};
   save();render();toast('Sjabloon opgeslagen.');
 }
 async function emailSendRaw(to,subject,html,text){
@@ -231,8 +286,9 @@ function emailPreview(ids,date,timeLabel){
   const tpl=emailTpl();
   emailShowPreview(emailSubst(tpl.subject,data),emailSubstHtml(tpl.body,data));
 }
-function emailTemplatePreview(){
-  const subjectRaw=($('#email_tpl_subject')||{}).value||'',bodyRaw=($('#email_tpl_body')||{}).value||'';
+function emailTemplatePreview(which){
+  const isRem=which==='reminder';
+  const subjectRaw=($(isRem?'#email_rem_subject':'#email_tpl_subject')||{}).value||'',bodyRaw=($(isRem?'#email_rem_body':'#email_tpl_body')||{}).value||'';
   const data=emailSampleData('J. Jansen','test@voorbeeld.nl');
   emailShowPreview(emailSubst(subjectRaw,data),emailSubstHtml(bodyRaw,data));
 }
@@ -245,7 +301,10 @@ function emailPreviewClose(){
 async function emailBuildAndSend(ids,date,timeLabel,to){
   const data=emailDataFor(ids,date,timeLabel);if(!data)return null;
   const tpl=emailTpl(),subject=emailSubst(tpl.subject,data),html=emailSubstHtml(tpl.body,data),text=emailHtmlToText(html);
-  const rec={id:uid('em'),jobKey:emailKey(ids),jobIds:ids,date,to,type:'confirmation',subject,sentAt:Date.now()};
+  // startISO/tijd: alleen gebruikt door de herinneringsmail (zie hierboven bij localDateTime) —
+  // vastgelegd op het moment van bevestigen, dus bij het bevestigde tijdstip, niet bij een latere
+  // (eventueel andere) planning.
+  const rec={id:uid('em'),jobKey:emailKey(ids),jobIds:ids,date,to,type:'confirmation',subject,sentAt:Date.now(),tijd:timeLabel||'',startISO:localDateTime(date,t2m(timeLabel))};
   try{
     const r=await emailSendRaw(to,subject,html,text);
     rec.status=r.status==='Sent'?'sent':'failed';rec.error=r.status==='Sent'?'':(r.error||'Onbekende fout');

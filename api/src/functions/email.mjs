@@ -102,6 +102,25 @@ async function sendViaSmtp({ to, subject, html, text, from, fromName, replyTo })
   }
 }
 
+// sendMail(opts): de kern van POST /api/email, los van het HTTP-verzoek zodat ook een
+// achtergrondtaak zonder binnenkomend request (zie reminders.mjs) via dezelfde ingestelde provider
+// kan versturen. Geeft { status:'Sent'|'Failed', provider, error? } terug, net als het HTTP-antwoord.
+export async function sendMail({ to, subject, text = "", html, from, fromName, replyTo }) {
+  to = String(to || "").trim();
+  subject = String(subject || "").trim();
+  if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return { status: "Failed", error: "Ongeldig e-mailadres." };
+  if (!subject) return { status: "Failed", error: "Onderwerp ontbreekt." };
+
+  const provider = String(process.env.EMAIL_PROVIDER || "").toLowerCase();
+  let result;
+  if (provider === "graph") result = await sendViaGraph({ to, subject, html, text, replyTo: replyTo || undefined });
+  else if (provider === "smtp") result = await sendViaSmtp({ to, subject, html, text, from: from || undefined, fromName: fromName || undefined, replyTo: replyTo || undefined });
+  else return { status: "Failed", provider, error: "Geen e-mailprovider ingesteld. Zet EMAIL_PROVIDER op 'graph' of 'smtp' in de omgevingsinstellingen van Azure." };
+
+  if (result.ok) return { status: "Sent", provider };
+  return { status: "Failed", provider, error: result.error };
+}
+
 async function handler(req) {
   if (req.method !== "POST") return json({ error: "Alleen POST is toegestaan." }, 405);
   const pw = process.env.APP_PASSWORD;
@@ -109,21 +128,19 @@ async function handler(req) {
 
   let b;
   try { b = await req.json(); } catch { return json({ error: "Ongeldig verzoek." }, 400); }
-  const to = String(b?.to || "").trim();
-  const subject = String(b?.subject || "").trim();
-  const text = typeof b?.text === "string" ? b.text : "";
-  const html = typeof b?.html === "string" ? b.html : undefined;
-  if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return json({ error: "Ongeldig e-mailadres." }, 400);
-  if (!subject) return json({ error: "Onderwerp ontbreekt." }, 400);
-
-  const provider = String(process.env.EMAIL_PROVIDER || "").toLowerCase();
-  let result;
-  if (provider === "graph") result = await sendViaGraph({ to, subject, html, text, replyTo: b?.replyTo || undefined });
-  else if (provider === "smtp") result = await sendViaSmtp({ to, subject, html, text, from: b?.from || undefined, fromName: b?.fromName || undefined, replyTo: b?.replyTo || undefined });
-  else return json({ error: "Geen e-mailprovider ingesteld. Zet EMAIL_PROVIDER op 'graph' of 'smtp' in de omgevingsinstellingen van Azure." }, 500);
-
-  if (result.ok) return json({ status: "Sent", provider });
-  return json({ status: "Failed", provider, error: result.error }, 502);
+  const r = await sendMail({
+    to: b?.to, subject: b?.subject, text: typeof b?.text === "string" ? b.text : "",
+    html: typeof b?.html === "string" ? b.html : undefined,
+    from: b?.from || undefined, fromName: b?.fromName || undefined, replyTo: b?.replyTo || undefined,
+  });
+  if (r.status === "Failed" && !r.provider) {
+    // Validatiefout (geen/ongeldig adres, geen onderwerp) of geen provider ingesteld: dezelfde
+    // statuscodes als voorheen (400 resp. 500), in plaats van de generieke 502 van een mislukte send.
+    const status = /e-mailadres|onderwerp/i.test(r.error) ? 400 : 500;
+    return json({ error: r.error }, status);
+  }
+  if (r.status === "Sent") return json({ status: "Sent", provider: r.provider });
+  return json({ status: "Failed", provider: r.provider, error: r.error }, 502);
 }
 
 app.http("email", { methods: ["POST"], authLevel: "anonymous", handler });

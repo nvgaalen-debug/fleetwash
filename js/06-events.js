@@ -133,6 +133,7 @@ function onClick(e){
     case'fotoplan':showFoto(el.dataset.date,el.dataset.id);break;
     case'pauze':editPauze(el.dataset.wid,S.date);break;
     case'papply':applyProp(+el.dataset.i);break;
+    case'papplysplit':applySplit();break;
     case'askai':askAI();break;
     case'aistop':if(AICTL)AICTL.abort();break;
     case'newcus':editCus(null);break;case'editcus':editCus(el.dataset.id);break;

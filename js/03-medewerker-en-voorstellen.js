@@ -267,6 +267,16 @@ function verdict(w,ids,date,route){
   }finally{if(prev)w.overrides[date]=prev;else delete w.overrides[date]}
   return res;
 }
+/* Sectie "Los van elkaar inplannen" in de Slim-voorstel-modal: alleen getoond als het hele bezoek
+   nergens gecombineerd past. Toont óf een concreet, doorgerekend splitsvoorstel (met duidelijke
+   waarschuwing dat dit twee bezoeken wordt), óf — als ook dat nergens lukt — waarom niet. */
+function splitSectionHtml(ids,split){
+  if(split)return`<h4 class="ph">Los van elkaar inplannen</h4>
+    <p class="small" style="color:var(--warn);margin:0 0 8px">Let op: deze keuze resulteert in ${split.length} afzonderlijke bezoeken aan dezelfde klant. Dit kan extra reistijd veroorzaken.</p>
+    <div class="prop"><div class="prop-main">${split.map(p=>{const j=JOB[p.id],w=WRK[p.wid];return`<div class="row small" style="margin-bottom:4px">${plateHtml(j.plate)}<b><i class="dot" style="background:${wc(w)}"></i> ${esc(w.name)}</b><span class="muted">${esc(fdate(p.date,{weekday:'short',day:'numeric',month:'short'}))} · ${m2t(p.start)}–${m2t(p.end)}</span></div>`}).join('')}</div>
+      <button class="btn sm" data-act="papplysplit">Toepassen</button></div>`;
+  return`<h4 class="ph">Los van elkaar inplannen</h4><p class="small muted">Ook los van elkaar is er voor minstens één van de opdrachten in dit bezoek geen haalbare plek gevonden.</p>`;
+}
 function openPropose(ids){
   /* Altijd het hele bezoek beoordelen, ook als er maar voor één opdracht op "Slim voorstel" is geklikt:
      een opdracht zonder eigen tijd ("hele dag") kan samen met een andere opdracht bij dezelfde klant/
@@ -281,7 +291,11 @@ function openPropose(ids){
   const Pd=D.plans[date]||{routes:{}};
   const verd=D.workers.map(w=>({w,...verdict(w,ids,date,((Pd.routes||{})[w.id]||[]).filter(id=>!ids.includes(id)))}));
   const cands=proposeFor(ids,date);let rec=-1,bs=Infinity;cands.forEach((c,i)=>{if(c.score<bs){bs=c.score;rec=i}});
-  PROP={ids,date,cands,rec,reason};FORM=null;const mode=aiMode();
+  /* Past het hele bezoek nergens gecombineerd, kijk dan of de opdrachten elk afzonderlijk wel passen
+     (bij verschillende medewerkers en/of dagen). Alleen relevant bij een écht bezoek van meerdere
+     opdrachten — voor één losse opdracht is er niets te splitsen. */
+  const split=(ids.length>1&&!cands.length)?proposeSplit(ids,false):null;
+  PROP={ids,date,cands,rec,reason,split};FORM=null;const mode=aiMode();
   const win=ids.map(id=>JOB[id]).map(j=>j.from||j.to?`${j.from||'—'}–${j.to||'—'}`:'hele dag').filter((x,i,a)=>a.indexOf(x)===i).join(', ');
   const row=(c,i)=>{const w=WRK[c.wid];let tag;
     if(c.kind==='shift')tag=c.dev<.5?'<span class="chip ok">Binnen tijdvak</span>':`<span class="chip warn">${fdur(c.dev)} ${c.early?'eerder':'later'} dan tijdvak</span>`;
@@ -298,6 +312,7 @@ function openPropose(ids){
     <h4 class="ph">Per medewerker op het gevraagde tijdstip</h4><ul class="verd">${verd.map(v=>`<li><i class="dot" style="background:${wc(v.w)}"></i><b>${esc(v.w.name)}</b><span style="color:var(--${v.ok?'ok':'warn'})">${esc(v.txt)}</span>${v.extend?`<button class="btn sm" data-act="extend" data-wid="${v.w.id}" data-start="${v.extend.start}" data-end="${v.extend.end}">${v.extend.extraDay?`Extra laten werken ${v.extend.start}–${v.extend.end}`:`Incidenteel tot ${v.extend.end} (+${fdur(v.extend.extra)})`}</button>`:''}</li>`).join('')}</ul>
     <h4 class="ph">Zelfde dag, ander tijdstip</h4>${sh||'<p class="small muted">Ook met een ander tijdstip past dit bij niemand binnen de werktijden.</p>'}
     <h4 class="ph">Andere dag, zelfde tijdvak</h4>${dy||'<p class="small muted">Geen dag in de komende twee weken waarop het tijdvak past.</p>'}
+    ${ids.length>1&&!cands.length?splitSectionHtml(ids,split):''}
     <h4 class="ph">AI-advies</h4>
     <div id="aiBox"><p class="small muted" id="aiNote">${mode==='claude'?'Claude beoordeelt de opties hierboven en schrijft een conceptbericht aan de klant. Dit gebruikt je eigen Claude-tegoed.':mode==='server'?'Claude beoordeelt de opties hierboven en schrijft een conceptbericht aan de klant, via de API-sleutel van deze site.':'AI-advies is hier niet beschikbaar. De doorgerekende opties hierboven werken wel.'}</p>
     ${mode&&cands.length?`<div class="row"><input type="password" id="aiPw" class="mini" placeholder="App-wachtwoord" aria-label="App-wachtwoord" autocomplete="current-password" style="padding:6px 8px" hidden><button class="btn" id="aiBtn" data-act="askai">${I.auto} Vraag Claude om advies</button><button class="btn ghost" id="aiStop" data-act="aistop" hidden>Stoppen</button></div>`:''}<div id="aiOut" class="ai-out" hidden></div></div>
@@ -317,10 +332,46 @@ function applyCand(ids,old,c){
   P.routes[c.wid]=b.arr;ids.forEach(id=>P.pinned[id]=c.wid);P.edited=Date.now();if(!P.auto)P.auto=Date.now();
   const g=b.s.seg.find(x=>x.k==='job'&&x.id===ids[0]);return g?g.a:null;
 }
+/* Voorstel om een bezoek dat niet gecombineerd past, toch uit te voeren als losse bezoeken (elke
+   opdracht los, eventueel bij een andere medewerker en/of dag). Dit is bewust GEEN automatisch
+   gedrag van autoPlan()/enforceVisits(): die blijven een bezoek nooit stilletjes splitsen. Hier
+   rekent de planner het expliciet door en kiest hij of hij het wil toepassen.
+   Plaatst de opdrachten één voor één, strengste tijdvak eerst (kleinste venster), zodat elke
+   volgende opdracht al rekening houdt met de voorlopige plek van de vorige — twee opdrachten
+   kunnen zo nooit per ongeluk over elkaar heen worden voorgesteld. Lukt één opdracht niet, dan
+   wordt niets toegepast en niets gewijzigd (alles-of-niets).
+   commit=false (standaard, voor het voorstel in de Slim-voorstel-modal): rekent door en draait de
+   wijziging daarna weer terug. commit=true: past de uitkomst definitief toe. */
+function proposeSplit(ids,commit){
+  if(ids.length<2)return null;
+  const order=ids.slice().sort((a,b)=>{const ja=JOB[a],jb=JOB[b];
+    const wa=(t2m(ja.to)??1440)-(t2m(ja.from)??0),wb=(t2m(jb.to)??1440)-(t2m(jb.from)??0);return wa-wb});
+  const snap={jobs:JSON.parse(JSON.stringify(D.jobs)),plans:JSON.parse(JSON.stringify(D.plans))};
+  const picks=[];let ok=true;
+  for(const id of order){
+    const j=JOB[id],cands=proposeFor([id],j.date);
+    if(!cands.length){ok=false;break}
+    const c=cands[0],t=applyCand([id],j.date,c);
+    picks.push({id,wid:c.wid,date:c.date,kind:c.kind,start:t!=null?t:c.start,end:c.end,dtrav:c.dtrav,dkm:c.dkm,dev:c.dev,days:c.days});
+  }
+  if(!ok||!commit){D.jobs=snap.jobs;D.plans=snap.plans;index();visitReset()}
+  return ok?picks:null;
+}
 function applyProp(i){
   const c=PROP&&PROP.cands[i];if(!c)return;const fs=PROP.fromSick;const t=applyCand(PROP.ids,PROP.date,c);
   if(AICTL)AICTL.abort();closeForm();PROP=null;save();render();
   toast(`Ingepland bij ${WRK[c.wid].name} op ${fdate(c.date,{weekday:'short',day:'numeric',month:'short'})} om ${m2t(t!=null?t:c.start)} en vastgezet.`);
+  if(fs&&SICK)setTimeout(openSickResult,0);
+}
+/* "Toepassen" bij het splitsvoorstel: rekent het (opnieuw, tegen de actuele planning) definitief
+   door en past het alles-of-niets toe. Mislukt het alsnog (bijv. omdat de planning intussen is
+   gewijzigd), dan blijft alles ongewijzigd en meldt dit duidelijk — in plaats van half toe te passen. */
+function applySplit(){
+  const ids=PROP&&PROP.ids;if(!ids)return;const fs=PROP.fromSick;
+  const picks=proposeSplit(ids,true);
+  if(!picks){toast('Los van elkaar inplannen lukte niet meer (de planning is intussen gewijzigd). Niets is aangepast.');return}
+  if(AICTL)AICTL.abort();closeForm();PROP=null;save();render();
+  toast(`${picks.length} opdrachten los van elkaar ingepland en vastgezet: ${picks.map(p=>`${WRK[p.wid].name.split(' ')[0]} ${fdate(p.date,{day:'numeric',month:'short'})} ${m2t(p.start)}`).join(', ')}.`);
   if(fs&&SICK)setTimeout(openSickResult,0);
 }
 

@@ -432,9 +432,29 @@ function editJob(id,preset,concept){
       const emailNote=emailTo&&!SERVER?' E-mail versturen werkt alleen op een gehoste versie.':'';
       if(id){Object.assign(j,v);replan([v.date,old]);toast('Opdracht opgeslagen, planning herberekend.');return}
       const nj={id:uid('j'),...v};D.jobs.push(nj);index();
-      if(pl&&WRK[pl.wid]){if(t2m(v.from)!=null)pl.at=t2m(v.from);if(!hasPlan(v.date)&&jobsOn(v.date).length>1)autoPlan(v.date);const nm=placeNewJob(nj,pl);
+      if(pl&&WRK[pl.wid]){if(t2m(v.from)!=null)pl.at=t2m(v.from);if(!hasPlan(v.date)&&jobsOn(v.date).length>1)autoPlan(v.date);
+        /* Staat deze klant/locatie die dag al bij een ANDERE collega? Dan zou autoPlan()/enforceVisits()
+           (zie js/02-planning-engine.js) de nieuwe afspraak er zo meteen, bij replan() hieronder,
+           stilletjes bij plaatsen omdat bezoeken op dezelfde locatie altijd bij elkaar gehouden worden.
+           Dat vooraf even laten bevestigen in plaats van het stilzwijgend te laten gebeuren. */
+        let keepSplit=false,otherWid=null,otherJobId=null;const P0=D.plans[v.date];
+        if(P0&&P0.routes)for(const wid of Object.keys(P0.routes)){if(wid===pl.wid)continue;
+          const hit=(P0.routes[wid]||[]).find(id=>{const jj=JOB[id];return jj&&jj.locationId===v.locationId});
+          if(hit){otherWid=wid;otherJobId=hit;break}}
+        if(otherWid&&WRK[otherWid]){
+          const klant=(CUS[(LOC[v.locationId]||{}).customerId]||{}).name||'deze klant';
+          if(confirm(`Voor ${klant} staat op ${fdate(v.date,{weekday:'long',day:'numeric',month:'long'})} al een afspraak bij ${WRK[otherWid].name}. Deze nieuwe afspraak daar ook bij inplannen (bij ${WRK[otherWid].name}), in plaats van bij ${WRK[pl.wid].name}?`))
+            pl.wid=otherWid;
+          else keepSplit=true}
+        const nm=placeNewJob(nj,pl);
         if(nm==null){save();render();toast(`Afspraak ${nj.plate} toegevoegd, maar niet ingepland: ${whyUnplanned(nj,v.date)}.`+emailNote);if(emailTo&&SERVER)emailConfirmNewJob(nj.id,v.date,emailTo);return}
-        replan([v.date]);const st=jobPlanInfo(nj);toast(`Afspraak ${nj.plate} ingepland bij ${nm}${st.start!=null?' om '+m2t(st.start):''}${pl.at!=null?' en vastgezet':''}${st.st==='late'?'. Let op: valt buiten het tijdvak of de werktijd':''}.`+emailNote);if(emailTo&&SERVER)emailConfirmNewJob(nj.id,v.date,emailTo);return}
+        if(keepSplit){
+          /* Bewust gescheiden gehouden van de afspraak bij de andere collega (planner koos "nee" bij de
+             melding hierboven): beide expliciet vastzetten, anders zou autoPlan()/enforceVisits() ze
+             alsnog samenvoegen omdat ze fysiek op dezelfde locatie zitten. Via "Vastzetting opheffen"
+             (bestaande afspraak) of het rechtsklikmenu "Losmaken" (nieuwe afspraak) weer vrij te geven. */
+          const P=D.plans[v.date];P.pinned[nj.id]=pl.wid;if(otherJobId)P.pinned[otherJobId]=otherWid}
+        replan([v.date]);const st=jobPlanInfo(nj);toast(`Afspraak ${nj.plate} ingepland bij ${nm}${st.start!=null?' om '+m2t(st.start):''}${(pl.at!=null||keepSplit)?' en vastgezet':''}${st.st==='late'?'. Let op: valt buiten het tijdvak of de werktijd':''}.`+emailNote);if(emailTo&&SERVER)emailConfirmNewJob(nj.id,v.date,emailTo);return}
       replan([v.date]);toast('Opdracht toegevoegd en ingepland.'+emailNote);if(emailTo&&SERVER)emailConfirmNewJob(nj.id,v.date,emailTo)},
     onDelete:id?()=>{D.jobs=D.jobs.filter(x=>x.id!==id);replan([old]);toast('Opdracht verwijderd.')}:null});
 }

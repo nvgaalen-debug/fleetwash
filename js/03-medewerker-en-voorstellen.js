@@ -9,7 +9,11 @@ function stChip(id,date){const s=stMap(date)[id];if(!s)return'';
     :`<span class="chip bad" title="Gemeld door ${esc(s.name||'')} om ${esc(hm(s.at))}">Probleem: ${esc(s.reason||'')}${s.note?' · '+esc(s.note):''}</span>`}
 function stKpi(date,rows,P){if(!SERVER)return'';const ids=rows.flatMap(w=>P.routes[w.id]||[]);if(!ids.length)return'';const m=stMap(date);
   const done=ids.filter(id=>m[id]&&m[id].st==='done').length,iss=ids.filter(id=>m[id]&&m[id].st==='issue').length;
-  return`<div class="kpi ${iss?'bad':done===ids.length?'okk':''}"><b>${done} / ${ids.length}</b><span>gereed gemeld${iss?` · ${iss} probleem`:''}</span></div>`}
+  /* Klikbare toelichting: per afspraak de status (gereed, probleem met reden, of nog niet gemeld),
+     op volgorde van de rit. */
+  const items=ids.map(id=>{const j=JOB[id]||{},s=m[id];
+    return`<button type="button" role="menuitem"><b>${esc(j.plate||id)}</b><small>${s?stChip(id,date):'<span class="chip">Nog niet gemeld</span>'}</small></button>`}).join('');
+  return`<div class="navg"><button type="button" class="kpi ${iss?'bad':done===ids.length?'okk':''}" data-act="navg" aria-haspopup="true" aria-expanded="false"><b>${done} / ${ids.length}</b><span>gereed gemeld${iss?` · ${iss} probleem`:''}</span></button><div class="navmenu" role="menu" style="min-width:320px;max-height:340px;overflow:auto">${items}</div></div>`}
 async function api(path,opts={}){
   const sent=getPw();
   const r=await fetch(path,{cache:'no-store',...opts,headers:{'content-type':'application/json','x-app-password':sent,...(opts.headers||{})}});

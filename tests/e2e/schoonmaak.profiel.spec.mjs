@@ -49,7 +49,9 @@ test("profiel schoonmaak gebouwen: kiezen, importeren, plannen, medewerker-app",
   /* 5. Woorden op het scherm: ruimtes in plaats van voertuigen, code in plaats van kentekenplaat.
      De KPI "afspraken gepland" blijft bewust hetzelfde woord in elke branche (zie js/04-weergave-beheer.js). */
   await expect(page.getByText("afspraken gepland", { exact: false })).toBeVisible();
-  await expect(page.getByText("schoonmaaktijd")).toBeVisible();
+  // De KPI-tegel zelf (niet de uitklapbare uitsplitsing per medewerker, die ook "schoonmaaktijd" noemt
+  // maar standaard dichtgeklapt is): dat is het enige <span>-label met deze tekst in de KPI-rij.
+  await expect(page.locator(".kpis span", { hasText: "schoonmaaktijd" })).toBeVisible();
   await page.locator(`button.tl-who[data-wid="${await workerOf(page, DAG, await page.evaluate(() => D.jobs.find(j => j.plate === "GB-1.01").id))}"]`).click();
   await expect(page.locator(".objcode").first()).toBeVisible();
   await expect(page.locator(".plate")).toHaveCount(0);

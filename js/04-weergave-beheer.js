@@ -195,22 +195,39 @@ function viewMonth(){
     <div class="acts"><span class="small muted">Klik op een dag voor de dagplanning, op een weeknummer voor de week</span></div></section>
     <section class="panel sec"><h2>${esc(fdate(first,{month:'long',year:'numeric'}))}</h2><div class="tbl-wrap"><table class="mo"><thead><tr><th></th>${['ma','di','wo','do','vr','za','zo'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
+/* Klikbare toelichting bij de reistijd/km/benutting-tegels: dezelfde cijfers, maar per medewerker
+   in plaats van alleen het dagtotaal. Een klik op een regel selecteert die medewerker (zoals
+   .tl-who ook doet), zodat de rit meteen rechts te zien is. */
+function kpiMedewerkerHtml(rows,sims){
+  return rows.map(w=>{const s=sims[w.id],pct=s.n?Math.round(s.serv/Math.max(1,(s.end-s.start))*100):0;
+    return `<button type="button" role="menuitem" data-act="selw" data-wid="${w.id}"><b><i class="dot" style="background:${wc(w)}"></i>${esc(w.name)}</b><small>${fdur(s.trav)} rijden · ${fkm(s.km)} · ${fdur(s.serv)} ${T.werkTijd.toLowerCase()}${s.n?` · ${pct}% benutting`:' · geen ritten'}</small></button>`}).join('')}
+/* Klikbare toelichting bij "waarschuwingen": niet alleen het aantal, maar per waarschuwing de reden
+   (te laat buiten het tijdvak, te laat terug op de standplaats, of een afwezige medewerker met toch
+   een rit). Een klik selecteert de betrokken medewerker. */
+function kpiWarningsHtml(items){
+  return items.map(it=>`<button type="button" role="menuitem" data-act="selw" data-wid="${it.wid}"><b>${esc(it.label)}</b><small>${esc(it.sub)}</small></button>`).join('')}
 function viewPlanning(){
   const st=dayState(),{jobs,P,rows,sims,un,off}=st;
   if(SERVER&&!STATUS[st.date])fetchStatus(st.date,true);
   if(SERVER&&!MSG.at)fetchMsgs(true);
   if(!S.wid||!rows.find(w=>w.id===S.wid))S.wid=(rows.find(w=>(P.routes[w.id]||[]).length)||rows[0]||{}).id||null;
-  let km=0,tr=0,sv=0,late=0,over=0,util=0,nUtil=0;
-  rows.forEach(w=>{const s=sims[w.id];km+=s.km;tr+=s.trav;sv+=s.serv;late+=s.lateJobs.length;if(s.over>.5)over++;if(s.n){util+=s.serv/Math.max(1,(s.end-s.start));nUtil++}});
-  const warn=late+over+rows.filter(w=>!avail(w,st.date)).length;
+  let km=0,tr=0,sv=0,util=0,nUtil=0;const warnItems=[];
+  rows.forEach(w=>{const s=sims[w.id];km+=s.km;tr+=s.trav;sv+=s.serv;
+    s.lateJobs.forEach(id=>{const j=JOB[id]||{},seg=s.seg.find(x=>x.k==='job'&&x.id===id),tm=seg?m2t(seg.a):'?',win=(j.from||j.to)?` (tijdvak klant ${j.from||'?'}-${j.to||'?'})`:'';
+      warnItems.push({wid:w.id,label:`${j.plate||id}: buiten tijdvak`,sub:`Bij ${w.name} om ${tm}${win}`})});
+    if(s.over>.5)warnItems.push({wid:w.id,label:`${w.name}: te laat terug`,sub:`Pas om ${m2t(s.finish)} terug op de standplaats (eindtijd ${w.end})`});
+    if(s.n){util+=s.serv/Math.max(1,(s.end-s.start));nUtil++}});
+  rows.filter(w=>!avail(w,st.date)).forEach(w=>warnItems.push({wid:w.id,label:`${w.name}: afwezig`,sub:'Staat vandaag op afwezig, maar heeft nog een rit in deze planning'}));
+  const warn=warnItems.length;
   const edited=P.edited?`<span class="chip acc">${I.edit} Handmatig aangepast</span>`:'';
+  const medHtml=kpiMedewerkerHtml(rows,sims);
   const kpis=`<section class="panel kpis">
     <div class="kpi ${un.length?'':'okk'}"><b>${jobs.length-un.length} / ${jobs.length}</b><span>afspraken gepland</span></div>
-    <div class="kpi"><b>${fdur(tr)}</b><span>totale reistijd</span></div>
-    <div class="kpi"><b>${fkm(km)}</b><span>gereden</span></div>
-    <div class="kpi"><b>${fdur(sv)}</b><span>${T.werkTijd}</span></div>
-    <div class="kpi"><b>${nUtil?Math.round(util/nUtil*100):0}%</b><span>benutting werktijd</span></div>
-    <div class="kpi ${warn?'bad':'okk'}"><b>${warn}</b><span>waarschuwingen</span></div>
+    <div class="navg"><button type="button" class="kpi" data-act="navg" aria-haspopup="true" aria-expanded="false"><b>${fdur(tr)}</b><span>totale reistijd</span></button><div class="navmenu" role="menu" style="min-width:300px">${medHtml}</div></div>
+    <div class="navg"><button type="button" class="kpi" data-act="navg" aria-haspopup="true" aria-expanded="false"><b>${fkm(km)}</b><span>gereden</span></button><div class="navmenu" role="menu" style="min-width:300px">${medHtml}</div></div>
+    <div class="navg"><button type="button" class="kpi" data-act="navg" aria-haspopup="true" aria-expanded="false"><b>${fdur(sv)}</b><span>${T.werkTijd}</span></button><div class="navmenu" role="menu" style="min-width:300px">${medHtml}</div></div>
+    <div class="navg"><button type="button" class="kpi" data-act="navg" aria-haspopup="true" aria-expanded="false"><b>${nUtil?Math.round(util/nUtil*100):0}%</b><span>benutting werktijd</span></button><div class="navmenu" role="menu" style="min-width:300px">${medHtml}</div></div>
+    ${warn?`<div class="navg"><button type="button" class="kpi bad" data-act="navg" aria-haspopup="true" aria-expanded="false"><b>${warn}</b><span>waarschuwingen</span></button><div class="navmenu" role="menu" style="min-width:320px">${kpiWarningsHtml(warnItems)}</div></div>`:'<div class="kpi okk"><b>0</b><span>waarschuwingen</span></div>'}
     ${stKpi(st.date,rows,P)}
     <div class="acts">
       <div class="acts-status">${orsChip(st.date,rows)}${edited}${pubChip(st.date)}</div>

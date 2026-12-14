@@ -149,8 +149,30 @@ test("{header}: met logo alleen het logo, geen gekleurde balk/bedrijfsnaam ernaa
   // De bedrijfsnaam staat verderop ("Met vriendelijke groet, {bedrijf}") maar niet meer in de
   // kop/header samen met het logo — dat is precies wat {header} met een logo weglaat.
   const header = html.split("Beste ")[0];
-  assert.doesNotMatch(header, /background:/);
+  assert.doesNotMatch(header, /font-weight:bold/); // geen gekleurde balk-met-tekst-stijl
+  assert.match(header, /background:#ffffff/); // witte, afgeronde kop i.p.v. geen achtergrond
   assert.doesNotMatch(header, /Mijn Wasroute/);
+});
+
+test("{soort}: vult het type afspraak in vanuit de klus en D.types", async () => {
+  const startISO = new Date(Date.now() + 2 * 3600000).toISOString();
+  await updateState(() => {
+    const d = basisData({ reminderHours: 24, startISO });
+    d.jobs[0].type = "cv-onderhoud";
+    d.types = [{ id: "cv-onderhoud", name: "CV-onderhoud", dur: 45, skill: "gas" }];
+    return d;
+  });
+  await run(null, { log: () => {} });
+  const html = smtpCalls()[0].msg.html || "";
+  assert.match(html, /CV-onderhoud/);
+});
+
+test("{soort}: zonder bekend type blijft leeg, geen crash of letterlijk '{soort}' in de mail", async () => {
+  const startISO = new Date(Date.now() + 2 * 3600000).toISOString();
+  await updateState(() => basisData({ reminderHours: 24, startISO })); // job zonder .type, geen D.types
+  await run(null, { log: () => {} });
+  const html = smtpCalls()[0].msg.html || "";
+  assert.doesNotMatch(html, /\{soort\}/);
 });
 
 test("mislukte verzending wordt als 'failed' gelogd, geen crash", async () => {

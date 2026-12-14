@@ -56,8 +56,10 @@ function onClick(e){
     case'emailreminderssave':emailRemindersSave();break;
     case'emailtplsave':emailTemplateSave();break;
     case'emailtplpreview':emailTemplatePreview();break;
+    case'emailtplreset':emailTemplateReset();break;
     case'emailremtplsave':emailTemplateSave('reminder');break;
     case'emailremtplpreview':emailTemplatePreview('reminder');break;
+    case'emailremtplreset':emailTemplateReset('reminder');break;
     case'emailsubtab':EMAIL_SUBTAB=el.dataset.v;render();break;
     case'emaillogoupload':emailLogoUpload();break;
     case'emaillogoremove':emailLogoRemove();break;

@@ -32,7 +32,8 @@ function emailAccent(){
 // Voorbeeldgegevens voor de testmail en de sjabloon-preview (geen echte afspraak nodig).
 function emailSampleData(klant,email){
   const bedrijf=T.appNaam||'',accent=emailAccent(),logo=emailLogoHtml();
-  return{klant,email,adres:'Teststraat 1, 1234 AB Teststad',
+  const soort=(D.types&&D.types[0]&&D.types[0].name)||'Onderhoud';
+  return{klant,email,adres:'Teststraat 1, 1234 AB Teststad',soort,
     datum:fdate(todayIso(),{weekday:'long',day:'numeric',month:'long',year:'numeric'}),tijd:'10:00–11:00',bedrijf,accent,logo,header:emailHeaderHtml(logo,bedrijf,accent)};
 }
 // Logo (optioneel, geüpload bij Beheer > API koppelingen > E-mail, opgeslagen via /api/logo in
@@ -50,7 +51,10 @@ function emailLogoHtml(){
 // al in het logo), dus dan toont {header} alleen het logo, zonder kleur en zonder de naam er nog
 // eens bij. Zonder logo blijft het de vertrouwde gekleurde balk met bedrijfsnaam.
 function emailHeaderHtml(logo,bedrijf,accent){
-  if(logo)return`<tr><td style="padding:18px 24px">${logo}</td></tr>`;
+  // Met logo: een witte, afgeronde kop (dezelfde rand/hoeken als het berichtvak eronder, dat samen
+  // één doorlopende kaart vormt) — zodat het ook netjes blijft als het geüploade logo zelf geen
+  // transparante achtergrond heeft.
+  if(logo)return`<tr><td style="background:#ffffff;border:1px solid #e3e3e3;border-bottom:none;border-radius:8px 8px 0 0;padding:18px 24px;text-align:center">${logo}</td></tr>`;
   return`<tr><td style="background:${esc(accent)};color:#ffffff;padding:18px 24px;border-radius:8px 8px 0 0;font-size:17px;font-weight:bold">${esc(bedrijf)}</td></tr>`;
 }
 const EMAIL_DEFAULT_TPL={subject:'Bevestiging afspraak {datum}',
@@ -61,6 +65,7 @@ const EMAIL_DEFAULT_TPL={subject:'Bevestiging afspraak {datum}',
 <p style="margin:0 0 18px">Hierbij bevestigen wij uw afspraak:</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f7f8;border-radius:6px;margin:0 0 20px">
 <tr><td style="padding:16px 18px;line-height:1.6">
+<b>Soort:</b> {soort}<br>
 <b>Datum:</b> {datum}<br>
 <b>Tijd:</b> rond {tijd}<br>
 <b>Adres:</b> {adres}
@@ -83,6 +88,7 @@ const EMAIL_REMINDER_DEFAULT_TPL={subject:'Herinnering: uw afspraak op {datum}',
 <p style="margin:0 0 18px">Een korte herinnering aan uw afspraak:</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f7f8;border-radius:6px;margin:0 0 20px">
 <tr><td style="padding:16px 18px;line-height:1.6">
+<b>Soort:</b> {soort}<br>
 <b>Datum:</b> {datum}<br>
 <b>Tijd:</b> rond {tijd}<br>
 <b>Adres:</b> {adres}
@@ -94,12 +100,15 @@ const EMAIL_REMINDER_DEFAULT_TPL={subject:'Herinnering: uw afspraak op {datum}',
 </table>`};
 function emailTplReminder(){return(D.emailTemplates&&D.emailTemplates.reminder)||EMAIL_REMINDER_DEFAULT_TPL}
 // Voor platte tekst (onderwerp e.d.): token vervangen door de rauwe waarde.
-function emailSubst(s,data){return String(s||'').replace(/\{(\w+)\}/g,(m,k)=>data[k]!=null&&data[k]!==''?String(data[k]):m)}
+// Een token dat wél in data staat maar (toevallig) leeg is — bijv. {soort} zonder bekend type —
+// wordt gewoon leeg ingevuld; alleen een token dat helemaal niet bestaat (typefout in het sjabloon)
+// blijft als letterlijke {tekst} staan, zodat zoiets opvalt in plaats van onopgemerkt leeg te blijven.
+function emailSubst(s,data){return String(s||'').replace(/\{(\w+)\}/g,(m,k)=>k in data?String(data[k]||''):m)}
 // Voor het HTML-sjabloon: de sjabloontekst zelf blijft intacte HTML, maar elke ingevulde waarde
 // wordt ge-escaped, zodat klantgegevens de opmaak niet kunnen breken of ongewenste HTML inbrengen.
 // Uitzondering: {logo} is al kant-en-klare (en al veilige) HTML die we zelf opbouwden — dat token
 // wordt altijd vervangen (ook door niets, als er geen logo is), in plaats van nogmaals te escapen.
-function emailSubstHtml(s,data){return String(s||'').replace(/\{(\w+)\}/g,(m,k)=>(k==='logo'||k==='header')?String(data[k]||''):(data[k]!=null&&data[k]!==''?esc(String(data[k])):m))}
+function emailSubstHtml(s,data){return String(s||'').replace(/\{(\w+)\}/g,(m,k)=>!(k in data)?m:(k==='logo'||k==='header')?String(data[k]||''):esc(String(data[k]||'')))}
 // Beste-poging platte-tekstversie van het HTML-sjabloon, als fallback voor mailclients zonder HTML.
 function emailHtmlToText(html){return String(html||'').replace(/<br\s*\/?>/gi,'\n').replace(/<\/p>/gi,'\n\n').replace(/<[^>]+>/g,'').replace(/&nbsp;/gi,' ').replace(/&amp;/gi,'&').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/\n{3,}/g,'\n\n').trim()}
 // Het exacte, bevestigde beginmoment van een afspraak, als harde (DST-veilige) UTC-waarde — nodig
@@ -117,7 +126,10 @@ function emailLogAdd(rec){D.emailLog=(D.emailLog||[]).filter(x=>x.id!==rec.id).c
 function emailDataFor(ids,date,timeLabel){
   const j0=JOB[ids[0]];if(!j0)return null;const l=LOC[j0.locationId]||{};const cu=CUS[l.customerId]||{};
   const bedrijf=(typeof T!=='undefined'&&T.appNaam)||'',accent=emailAccent(),logo=emailLogoHtml();
-  return{klant:cu.name||'',email:cu.email||'',adres:[l.address,[l.postcode,l.city].filter(Boolean).join(' ')].filter(Boolean).join(', '),
+  // Meerdere klussen op één bezoek kunnen van verschillend soort zijn (bijv. CV-onderhoud +
+  // storing); dan alle voorkomende soorten (zonder dubbelen) achter elkaar.
+  const soort=[...new Set(ids.map(id=>{const j=JOB[id];return j&&((TYP[j.type]||{}).name||j.type)}).filter(Boolean))].join(', ');
+  return{klant:cu.name||'',email:cu.email||'',adres:[l.address,[l.postcode,l.city].filter(Boolean).join(' ')].filter(Boolean).join(', '),soort,
     datum:fdate(date,{weekday:'long',day:'numeric',month:'long',year:'numeric'}),tijd:timeLabel||'',bedrijf,accent,logo,header:emailHeaderHtml(logo,bedrijf,accent)};
 }
 /* ---- Beheer > API koppelingen > E-mail: instellingen, sjabloon, testmail ---- */
@@ -174,19 +186,19 @@ function emailBoxHtml(){
       <button class="btn sm" data-act="emailtest"${SERVER?'':' disabled title="Werkt op een gehoste versie van deze app"'}>${I.send} Testmail versturen</button></div>`;
   const remTpl=emailTplReminder();
   const sjablonenTab=`<h3 style="margin:0 0 6px;font-size:15px">Afspraakbevestiging</h3>
-    <p class="hint" style="margin:0 0 8px">Tokens die worden ingevuld: <code>{klant}</code> <code>{datum}</code> <code>{tijd}</code> <code>{adres}</code> <code>{bedrijf}</code> <code>{logo}</code> <code>{header}</code>. Het bericht is HTML — eenvoudige opmaak zoals <code>&lt;b&gt;</code>, <code>&lt;br&gt;</code>, <code>&lt;p&gt;</code> en <code>&lt;a href="..."&gt;</code> werkt. <code>{logo}</code> wordt het logo-plaatje (of niets zonder logo); <code>{header}</code> is de bovenste balk van het standaardsjabloon en wisselt vanzelf: de gekleurde balk met bedrijfsnaam zonder logo, of juist alleen het logo (zonder kleur/naam erbij) als er een logo is ingesteld bij Instellingen. Zelf geen tags omheen zetten.</p>
+    <p class="hint" style="margin:0 0 8px">Tokens die worden ingevuld: <code>{klant}</code> <code>{soort}</code> <code>{datum}</code> <code>{tijd}</code> <code>{adres}</code> <code>{bedrijf}</code> <code>{logo}</code> <code>{header}</code>. Het bericht is HTML — eenvoudige opmaak zoals <code>&lt;b&gt;</code>, <code>&lt;br&gt;</code>, <code>&lt;p&gt;</code> en <code>&lt;a href="..."&gt;</code> werkt. <code>{soort}</code> is het soort afspraak (bijv. "CV-onderhoud", "Storing verhelpen" — bij meerdere klussen op één bezoek alle voorkomende soorten achter elkaar); <code>{logo}</code> wordt het logo-plaatje (of niets zonder logo); <code>{header}</code> is de bovenste balk van het standaardsjabloon en wisselt vanzelf: de gekleurde balk met bedrijfsnaam zonder logo, of juist alleen het logo (zonder kleur/naam erbij) als er een logo is ingesteld bij Instellingen. Zelf geen tags omheen zetten.</p>
     <div class="settings">
       <label class="fld wide"><span>Onderwerp</span><input id="email_tpl_subject" value="${esc(tpl.subject)}"></label>
       <label class="fld wide"><span>Bericht (HTML)</span><textarea id="email_tpl_body" rows="8" style="font-family:monospace">${esc(tpl.body)}</textarea></label>
     </div>
-    <div class="row" style="margin-bottom:16px"><button class="btn sm primary" data-act="emailtplsave">Sjabloon opslaan</button><button class="btn sm" data-act="emailtplpreview">Voorbeeld</button></div>
+    <div class="row" style="margin-bottom:16px"><button class="btn sm primary" data-act="emailtplsave">Sjabloon opslaan</button><button class="btn sm" data-act="emailtplpreview">Voorbeeld</button><button class="btn sm ghost" data-act="emailtplreset">Standaard herstellen</button></div>
     <h3 style="margin:18px 0 6px;font-size:15px">Herinnering</h3>
     <p class="hint" style="margin:0 0 8px">Zelfde tokens als hierboven. Aan/uit en het aantal uren van tevoren staan bij het tabblad Instellingen.</p>
     <div class="settings">
       <label class="fld wide"><span>Onderwerp</span><input id="email_rem_subject" value="${esc(remTpl.subject)}"></label>
       <label class="fld wide"><span>Bericht (HTML)</span><textarea id="email_rem_body" rows="8" style="font-family:monospace">${esc(remTpl.body)}</textarea></label>
     </div>
-    <div class="row" style="margin-bottom:16px"><button class="btn sm primary" data-act="emailremtplsave">Sjabloon opslaan</button><button class="btn sm" data-act="emailremtplpreview">Voorbeeld</button></div>`;
+    <div class="row" style="margin-bottom:16px"><button class="btn sm primary" data-act="emailremtplsave">Sjabloon opslaan</button><button class="btn sm" data-act="emailremtplpreview">Voorbeeld</button><button class="btn sm ghost" data-act="emailremtplreset">Standaard herstellen</button></div>`;
   return nav+(tab==='sjablonen'?sjablonenTab:instellingenTab);
 }
 function emailSettingsSave(){
@@ -242,6 +254,15 @@ function emailTemplateSave(which){
   D.emailTemplates=D.emailTemplates||{};
   D.emailTemplates[isRem?'reminder':'confirmation']={subject:(subject||'').trim()||dflt.subject,body:(body||'').trim()||dflt.body};
   save();render();toast('Sjabloon opgeslagen.');
+}
+// Een eerder opgeslagen sjabloon staat vast met de HTML van toen — een latere verbetering aan de
+// standaardtekst (zoals {header}) bereikt dat niet vanzelf. Deze knop zet het sjabloon weer terug
+// naar de huidige standaard, zodat zo'n verbetering alsnog gebruikt wordt.
+function emailTemplateReset(which){
+  const isRem=which==='reminder';
+  if(!confirm('Eigen aanpassingen aan dit sjabloon gaan verloren. Doorgaan?'))return;
+  if(D.emailTemplates)delete D.emailTemplates[isRem?'reminder':'confirmation'];
+  save();render();toast('Sjabloon teruggezet naar standaard.');
 }
 async function emailSendRaw(to,subject,html,text){
   const es=D.settings.email||{};

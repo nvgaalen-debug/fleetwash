@@ -7,7 +7,7 @@
 // Aan/uit en het aantal uren van tevoren staan bij Beheer > API koppelingen > E-mail > Instellingen
 // (D.settings.email.reminderEnabled / .reminderHours), het sjabloon bij dezelfde pagina, tabblad
 // Sjablonen ("Herinnering") — D.emailTemplates.reminder, met dezelfde tokens als de bevestigingsmail
-// ({klant} {datum} {tijd} {adres} {bedrijf} {logo} {accent}).
+// ({klant} {soort} {datum} {tijd} {adres} {bedrijf} {logo} {accent}).
 //
 // Hoe een afspraak "bevestigd" raakt: alleen een afspraak waarvoor ooit een bevestigingsmail is
 // verstuurd (handmatig via Klantcommunicatie, of automatisch bij het aanmaken van de afspraak) komt
@@ -35,16 +35,19 @@ const DEFAULT_ACCENT = "#0a6a88", DEFAULT_APPNAAM = "Mijn Wasroute";
 function esc(s) {
   return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
+// Een token dat wél in data staat maar (toevallig) leeg is (bijv. {soort} zonder bekend type) wordt
+// leeg ingevuld; alleen een token dat helemaal niet bestaat (typefout in het sjabloon) blijft als
+// letterlijke {tekst} staan — zelfde gedrag als emailSubst/emailSubstHtml in js/05c-email.js.
 function subst(s, data) {
-  return String(s || "").replace(/\{(\w+)\}/g, (m, k) => (data[k] != null && data[k] !== "" ? String(data[k]) : m));
+  return String(s || "").replace(/\{(\w+)\}/g, (m, k) => (k in data ? String(data[k] || "") : m));
 }
 function substHtml(s, data) {
-  return String(s || "").replace(/\{(\w+)\}/g, (m, k) => (k === "logo" || k === "header" ? String(data[k] || "") : data[k] != null && data[k] !== "" ? esc(String(data[k])) : m));
+  return String(s || "").replace(/\{(\w+)\}/g, (m, k) => (!(k in data) ? m : k === "logo" || k === "header" ? String(data[k] || "") : esc(String(data[k] || ""))));
 }
 // {header}: zie emailHeaderHtml() in js/05c-email.js voor de toelichting — zelfde gedrag, hier als
 // server-side kopie omdat deze achtergrondtaak geen browsercode kan hergebruiken.
 function headerHtml(logo, bedrijf, accent) {
-  if (logo) return `<tr><td style="padding:18px 24px">${logo}</td></tr>`;
+  if (logo) return `<tr><td style="background:#ffffff;border:1px solid #e3e3e3;border-bottom:none;border-radius:8px 8px 0 0;padding:18px 24px;text-align:center">${logo}</td></tr>`;
   return `<tr><td style="background:${esc(accent)};color:#ffffff;padding:18px 24px;border-radius:8px 8px 0 0;font-size:17px;font-weight:bold">${esc(bedrijf)}</td></tr>`;
 }
 function htmlToText(html) {
@@ -61,6 +64,7 @@ const REMINDER_DEFAULT_TPL = {
 <p style="margin:0 0 18px">Een korte herinnering aan uw afspraak:</p>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f7f8;border-radius:6px;margin:0 0 20px">
 <tr><td style="padding:16px 18px;line-height:1.6">
+<b>Soort:</b> {soort}<br>
 <b>Datum:</b> {datum}<br>
 <b>Tijd:</b> rond {tijd}<br>
 <b>Adres:</b> {adres}
@@ -103,10 +107,11 @@ function vindTeHerinneren(data, hours) {
   const log = Array.isArray(data.emailLog) ? data.emailLog : [];
   const al = new Set(log.filter((x) => x.type === "reminder").map((x) => x.jobKey + "|" + x.startISO));
   const now = Date.now(), venster = hours * 3600000;
-  const JOB = {}, LOC = {}, CUS = {};
+  const JOB = {}, LOC = {}, CUS = {}, TYP = {};
   (data.jobs || []).forEach((j) => (JOB[j.id] = j));
   (data.locations || []).forEach((l) => (LOC[l.id] = l));
   (data.customers || []).forEach((c) => (CUS[c.id] = c));
+  (data.types || []).forEach((t) => (TYP[t.id] = t));
   return log
     .filter((x) => x.type === "confirmation" && x.status === "sent" && x.startISO && !al.has(x.jobKey + "|" + x.startISO))
     .filter((x) => {
@@ -117,7 +122,10 @@ function vindTeHerinneren(data, hours) {
       const j0 = JOB[(x.jobIds || [])[0]];
       const l = j0 && LOC[j0.locationId];
       const cu = l && CUS[l.customerId];
-      return { log: x, klant: (cu && cu.name) || (j0 && j0.plate) || "", adres: l ? [l.address, [l.postcode, l.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "" };
+      // Meerdere klussen op één bezoek kunnen van verschillend soort zijn; alle voorkomende soorten
+      // (zonder dubbelen) achter elkaar, net als client-side in emailDataFor().
+      const soort = [...new Set((x.jobIds || []).map((id) => { const j = JOB[id]; return j && ((TYP[j.type] && TYP[j.type].name) || j.type); }).filter(Boolean))].join(", ");
+      return { log: x, klant: (cu && cu.name) || (j0 && j0.plate) || "", adres: l ? [l.address, [l.postcode, l.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "", soort };
     });
 }
 
@@ -145,7 +153,7 @@ async function run(_myTimer, context) {
 
   const results = [];
   for (const d of due) {
-    const tdata = { klant: d.klant, email: d.log.to, adres: d.adres, datum: fmtDatum(d.log.startISO), tijd: d.log.tijd || "", bedrijf, accent, logo, header };
+    const tdata = { klant: d.klant, email: d.log.to, adres: d.adres, soort: d.soort, datum: fmtDatum(d.log.startISO), tijd: d.log.tijd || "", bedrijf, accent, logo, header };
     const subject = subst(tpl.subject, tdata), html = substHtml(tpl.body, tdata), text = htmlToText(html);
     let status = "failed", error = "";
     try {

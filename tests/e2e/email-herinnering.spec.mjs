@@ -60,6 +60,15 @@ test("Herinneringsmail: aan/uit, uren en eigen sjabloon opslaan bij Beheer > API
   await expect(preview).toBeVisible();
   await expect(preview).toContainText("Niet vergeten, J. Jansen!");
   await preview.locator('[data-act="emailpreviewx"]').click();
+
+  // "Standaard herstellen": een eerder opgeslagen sjabloon staat vast met de HTML van toen (bijv.
+  // vóór een latere verbetering aan de standaardtekst) — deze knop zet het weer terug. (confirm()
+  // wordt standaard al geaccepteerd, zie offline() in support.mjs.)
+  await emailBox.locator('[data-act="emailremtplreset"]').click();
+  await expect(page.locator("#toast")).toContainText("Sjabloon teruggezet naar standaard");
+  const afterReset = await page.evaluate(() => D.emailTemplates && D.emailTemplates.reminder);
+  expect(afterReset).toBeFalsy();
+  await expect(emailBox.locator("#email_rem_subject")).toHaveValue("Herinnering: uw afspraak op {datum}");
 });
 
 test("Bevestigde afspraak legt startISO en tijd vast in het e-maillog (voor de herinnering)", async ({ page }) => {

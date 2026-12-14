@@ -268,6 +268,13 @@ function verdict(w,ids,date,route){
   return res;
 }
 function openPropose(ids){
+  /* Altijd het hele bezoek beoordelen, ook als er maar voor één opdracht op "Slim voorstel" is geklikt:
+     een opdracht zonder eigen tijd ("hele dag") kan samen met een andere opdracht bij dezelfde klant/
+     locatie tot één bezoek zijn samengevoegd (zie visitMapDay). Reken je dan alleen de aangeklikte
+     opdracht door, dan lijkt een plek soms haalbaar ("Robin kan op 12:55") terwijl die in werkelijkheid
+     niet haalbaar is zodra het hele bezoek (inclusief de andere opdracht) daar ook moet passen — en
+     "Toepassen" zou dan één opdracht verplaatsen zonder de andere mee te nemen. */
+  ids=expandVisits(ids);
   const j0=JOB[ids[0]];if(!j0)return;const date=j0.date,l=LOC[j0.locationId]||{},cu=CUS[l.customerId]||{};
   const P=D.plans[date],planned=P&&Object.values(P.routes||{}).some(r=>r.includes(ids[0]));
   const reason=planned?'Ingepland, maar buiten het tijdvak van de klant':whyUnplanned(j0,date);

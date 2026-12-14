@@ -46,7 +46,8 @@ test("logo uploaden verschijnt in instellingen en in het sjabloon-voorbeeld, en 
   const tplPreview = page.locator('.dlg', { hasText: 'Voorbeeld e-mail' });
   await expect(tplPreview.locator("img")).toHaveCount(1);
   const headerHtml = await tplPreview.locator("div.small").evaluate((el) => el.innerHTML.split("Beste ")[0]);
-  expect(headerHtml).not.toMatch(/background:/);
+  expect(headerHtml).not.toMatch(/font-weight:bold/); // geen gekleurde balk-met-tekst-stijl
+  expect(headerHtml).toMatch(/background:#ffffff/); // witte, afgeronde kop i.p.v. geen achtergrond
   expect(headerHtml).not.toContain("Mijn Wasroute");
   await tplPreview.locator('[data-act="emailpreviewx"]').click();
 

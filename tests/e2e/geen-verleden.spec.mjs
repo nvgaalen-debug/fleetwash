@@ -3,12 +3,11 @@
 // een nieuwe afspraak om 08:45 terwijl het al 12:47 was).
 // Fix: minNewStart()/bestPos() in js/02-planning-engine.js weigeren voor een NIEUWE of GEWIJZIGDE
 // afspraak van vandaag elke positie die start vóór nu + een minimale voorbereidingstijd
-// (D.settings.voorbereidingMin, standaard 15 min). Dit geldt centraal voor alle manieren van
-// (her)plaatsen. Bestaande afspraken die al ergens in de route staan (ook vóór dat tijdstip) worden
-// hierdoor niet aangeraakt — alleen de keuze van een NIEUWE positie wordt beperkt. De allereerste,
-// volledige planning van een dag (bijv. na "Voorbeelddata herstellen") is hiervan uitgezonderd
-// (ALLOW_PAST_TODAY in autoPlan()), anders zou een dag die pas 's middags voor het eerst wordt
-// gepland, nooit ochtendafspraken kunnen krijgen.
+// (D.settings.voorbereidingMin, standaard 0 min — reistijd wordt al los meegerekend, zie
+// geen-verleden-reistijd.spec.mjs). Dit geldt centraal voor alle manieren van (her)plaatsen, óók voor
+// automatisch plannen/herberekenen zelf (zie geen-verleden-autoplan.spec.mjs): een al begonnen
+// afspraak blijft exact staan, en er wordt nooit een afspraak (ook niet bij de allereerste planning
+// van een dag) vóór dat tijdstip geplaatst.
 import { test, expect } from "@playwright/test";
 import { seedState, resetServer, openApp } from "./support.mjs";
 
@@ -17,24 +16,25 @@ const DAG = "2026-12-17"; // datum uit de technische-dienst-testset
 test("Nieuwe of verplaatste afspraak van vandaag mag niet vóór nu (+ voorbereidingstijd) worden gepland; bestaande afspraken blijven staan", async ({ page }) => {
   const state = seedState("technische-dienst", DAG);
   await resetServer(page.request, state);
-  // Vaste klok: 12:47 op de dag van de testset zelf (dus "vandaag" == de dag met de opdrachten).
-  await page.clock.setFixedTime(new Date(`${DAG}T12:47:00+01:00`));
+  // Eerst vroeg op de dag plannen (08:30: vóór alle tijdvensters), zodat de 11:00-13:00-afspraak
+  // gewoon een plek krijgt — dit scenario gaat over een AL geplaatste afspraak, niet over de
+  // allereerste planning zelf (zie geen-verleden-autoplan.spec.mjs voor die laatste).
+  await page.clock.setFixedTime(new Date(`${DAG}T08:30:00+01:00`));
   await openApp(page, DAG);
-
-  // Laat de app de dag voor het eerst plannen (dit mag, ook al ligt 11:00 dan al "in het verleden" —
-  // het is de allereerste planning van de dag, zie ALLOW_PAST_TODAY).
-  await page.evaluate(() => { S.tab = "planning"; render(); });
-  await expect(page.locator(".blk.job").first()).toBeVisible();
+  await page.evaluate(() => { delete D.plans[S.date]; autoPlan(S.date); save(); });
 
   const before = await page.evaluate(() => {
-    const reparatie = D.jobs.find((j) => j.plate === "WO-20103"); // 11:00–13:00, dus al "voorbij"
-    return { hasPlan: hasPlan(D.ui ? D.ui.date : S.date), wid: Object.keys(D.plans[reparatie.date].routes).find(w => D.plans[reparatie.date].routes[w].includes(reparatie.id)), id: reparatie.id };
+    const reparatie = D.jobs.find((j) => j.plate === "WO-20103"); // venster 11:00–13:00
+    return { hasPlan: hasPlan(S.date), wid: Object.keys(D.plans[reparatie.date].routes).find(w => D.plans[reparatie.date].routes[w].includes(reparatie.id)), id: reparatie.id };
   });
-  expect(before.hasPlan).toBe(true); // de dag is nu "niet meer vers": vervolgacties vallen weer onder de grens
-  expect(before.wid).toBeTruthy(); // de 11:00-afspraak kreeg gewoon een plek bij het eerste keer plannen
+  expect(before.hasPlan).toBe(true);
+  expect(before.wid).toBeTruthy(); // de 11:00-afspraak kreeg gewoon een plek bij het eerste keer plannen, vroeg op de dag
+
+  // Nu is het 12:47: de 11:00-afspraak ligt inmiddels in het verleden.
+  await page.clock.setFixedTime(new Date(`${DAG}T12:47:00+01:00`));
 
   const result = await page.evaluate((reparatieId) => {
-    const minT = minNewStart([reparatieId]); // 12:47 + 15 min, naar boven afgerond op een kwartier = 13:15
+    const minT = minNewStart([reparatieId]); // 12:47 (+ 0 min standaard voorbereidingstijd), naar boven afgerond op een kwartier = 13:00
     const minTUi = minStartToday(S.date);
     // Opnieuw automatisch plannen nu de dag al eerder gepland is: de bestaande 11:00-afspraak mag
     // niet verdwijnen of zomaar verplaatst worden door deze (nieuwe) grens.
@@ -55,9 +55,9 @@ test("Nieuwe of verplaatste afspraak van vandaag mag niet vóór nu (+ voorberei
     return { minT, minTUi, stillWid, placedAt: seg ? seg.a : null, foundAny: !!b, withoutLimit };
   }, before.id);
 
-  expect(result.minT).toBe(13 * 60 + 15); // 13:15
+  expect(result.minT).toBe(13 * 60); // 13:00
   expect(result.minTUi).toBe(result.minT); // UI-variant (context menu) hanteert exact dezelfde grens
-  expect(result.stillWid).toBe(before.wid); // bestaande afspraak NIET automatisch verplaatst/verwijderd
+  expect(result.stillWid).toBe(before.wid); // bestaande (nu al begonnen) afspraak NIET automatisch verplaatst/verwijderd
   expect(result.withoutLimit).toBe(true); // sanity: zonder de grens is plaatsen sowieso mogelijk
   if (result.foundAny) expect(result.placedAt).toBeGreaterThanOrEqual(result.minT);
 });

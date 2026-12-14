@@ -385,21 +385,29 @@ const feas=s=>violOf(s)<.5;
 const penal=s=>costOf(s)+violOf(s)*8;
 
 /* ---------- optimalisatie ---------- */
+/* Vroegste toegestane starttijd vandaag (minuten sinds middernacht): nu, plus een minimale
+   voorbereidingstijd (D.settings.voorbereidingMin, standaard 0 min — reistijd wordt al los
+   meegerekend door bestPos()/simulate() zelf), naar boven afgerond op een kwartier. Gedeelde basis
+   voor minNewStart() (nieuwe/gewijzigde afspraken) en autoPlan() (automatisch plannen/herberekenen). */
+function nowFloor(){
+  const lead=D.settings.voorbereidingMin!=null&&D.settings.voorbereidingMin!==''?+D.settings.voorbereidingMin:0;
+  const now=new Date();
+  return Math.ceil((now.getHours()*60+now.getMinutes()+lead)/15)*15;
+}
 /* Vroegste toegestane starttijd (minuten sinds middernacht) om een opdracht VANDAAG (opnieuw) te
-   plaatsen: nu, plus een minimale voorbereidingstijd (D.settings.voorbereidingMin, standaard 15 min),
-   naar boven afgerond op een kwartier. Voor een andere dag dan vandaag: null (geen beperking).
-   Alleen gebruikt door de concrete "nieuwe of gewijzigde afspraak"-plekken (placeNewJob(),
+   plaatsen, zie nowFloor() hierboven. Voor een andere dag dan vandaag: null (geen beperking).
+   Gebruikt door de concrete "nieuwe of gewijzigde afspraak"-plekken (placeNewJob(),
    proposeFor()/Slim voorstel, het rechtsklikmenu) — bewust NIET standaard in bestPos() zelf: bestPos()
    wordt ook door de interne optimizer gebruikt om bestaande afspraken hypothetisch te verplaatsen
    tussen medewerkers (ruilen/verbeteren); die aanroepen gaan altijd over afspraken die al een geldige
    plek hadden en worden alleen overgenomen als het resultaat beter is, dus daar hoort deze grens niet
-   thuis (en bestPos(...,false) mag daar nooit null teruggeven, dat verwachten die aanroepers niet). */
+   thuis (en bestPos(...,false) mag daar nooit null teruggeven, dat verwachten die aanroepers niet).
+   autoPlan() past voor vandaag zijn EIGEN, bredere versie van deze grens toe (zie daar: nowFloor() +
+   "frozen" al-begonnen opdrachten), zodat ook automatisch plannen/herberekenen zich eraan houdt. */
 function minNewStart(ids){
   if(!ids||!ids.length)return null;
   const j0=JOB[ids[0]];if(!j0||j0.date!==todayIso())return null;
-  const lead=D.settings.voorbereidingMin!=null&&D.settings.voorbereidingMin!==''?+D.settings.voorbereidingMin:15;
-  const now=new Date();
-  return Math.ceil((now.getHours()*60+now.getMinutes()+lead)/15)*15;
+  return nowFloor();
 }
 /* minT: optioneel, alleen door de concrete nieuwe/gewijzigde-afspraak-plekken hierboven meegegeven
    (minNewStart(ids)). Weglaten (zoals alle interne optimizer-aanroepen doen) betekent: geen grens,
@@ -447,13 +455,13 @@ function blocksOf(r){const b=[],idx={};for(const id of r){const v=visitOf(id);if
 /* Ongedeelde eenheden uit een lijst auto's: per bezoek alle auto's die nog in de lijst staan */
 function unitsOf(ids){const want=new Set(ids),done=new Set(),out=[];for(const id of ids){if(done.has(id))continue;const u=visitIds(id).filter(x=>want.has(x)&&!done.has(x));if(!u.length)u.push(id);u.forEach(x=>done.add(x));out.push(u)}return out}
 /* Zoek medewerkers die op dezelfde fysieke plek al een ander bezoek hebben en controleer of het volledige bezoek u bij hen past */
-function samePlaceFit(u,R,ws){
+function samePlaceFit(u,R,ws,minT){
   const l=JOB[u[0]]&&LOC[JOB[u[0]].locationId];if(!l)return{fit:false,reason:'geen locatie'};
   let best=null;const tried=[];
   for(const w of ws){const r=R[w.id]||[];if(!r.some(id=>JOB[id]&&!u.includes(id)&&samePhysicalLocation(LOC[JOB[id].locationId],l)))continue;
-    const b=bestPos(w,r,u,true);
+    const b=bestPos(w,r,u,true,minT);
     if(b){if(!best||b.c<best.c)best={fit:true,w:w.id,arr:b.arr,c:b.c,s:b.s}}
-    else{const nb=bestPos(w,r,u,false);tried.push(w.name+': '+(nb?(nb.s.lateJobs.length?'te laat '+nb.s.lateJobs.map(id=>JOB[id].plate||id).join(', '):nb.s.over>.5?'buiten werktijd':nb.s.skillBad.length?'vaardigheid ontbreekt':'past niet'):'past niet'))}}
+    else{const nb=bestPos(w,r,u,false,minT);tried.push(w.name+': '+(nb?(nb.s.lateJobs.length?'te laat '+nb.s.lateJobs.map(id=>JOB[id].plate||id).join(', '):nb.s.over>.5?'buiten werktijd':nb.s.skillBad.length?'vaardigheid ontbreekt':'past niet'):'past niet'))}}
   return best||{fit:false,reason:tried.length?tried.join('; '):'geen medewerker op deze plek'};
 }
 /* Repair-pass voor volledig onbezette bezoeken (na insertLoop), diepte 1:
@@ -463,28 +471,30 @@ function samePlaceFit(u,R,ws){
    Beide betrokken routes worden volledig doorgerekend (reistijd, parkeren, pauze, werktijd, tijdvensters, vaste pauze).
    Een wijziging gaat alleen door als alle routes haalbaar blijven en het aantal geplande auto's toeneemt. */
 let REPAIR_LOG=[];
-function repairPass(R,ws,pins,todoIds,deadline){
+function repairPass(R,ws,pins,todoIds,deadline,minT,frozen){
   const late=()=>deadline&&Date.now()>deadline;
   const ok=(w,arr)=>{const s=simulate(w,arr);return feas(s)?s:null};
+  frozen=frozen||(()=>false);
   let gained=0;
   for(const U of unitsOf(todoIds)){
     if(late())break;
     if(Object.values(R).some(r=>r.includes(U[0])))continue;
     /* 1. direct */
     let best=null;
-    for(const w of ws){if(U.some(id=>!skillOk(w,JOB[id])))continue;const b=bestPos(w,R[w.id]||[],U,true);if(b){const d=b.c-costOf(simulate(w,R[w.id]||[]));if(!best||d<best.d)best={d,ch:{[w.id]:b.arr},how:'direct bij '+w.name}}}
+    for(const w of ws){if(U.some(id=>!skillOk(w,JOB[id])))continue;const b=bestPos(w,R[w.id]||[],U,true,minT);if(b){const d=b.c-costOf(simulate(w,R[w.id]||[]));if(!best||d<best.d)best={d,ch:{[w.id]:b.arr},how:'direct bij '+w.name}}}
     /* 2. diepte 1: één bezoek B van kandidaat A naar medewerker C */
     if(!best)for(const A of ws){
       if(late())break;
       if(U.some(id=>!skillOk(A,JOB[id])))continue;
       const rA=R[A.id]||[],cA0=costOf(simulate(A,rA));
       for(const B of blocksOf(rA)){
-        if(B.ids.some(id=>pins[id]))continue;
+        /* Een al begonnen (bevroren) bezoek wordt nooit als 'donor' gebruikt om ruimte te maken. */
+        if(B.ids.some(id=>pins[id]||frozen(id)))continue;
         const remA=rA.filter(id=>!B.ids.includes(id));
-        const bA=bestPos(A,remA,U,true);if(!bA)continue;
+        const bA=bestPos(A,remA,U,true,minT);if(!bA)continue;
         for(const C of ws){
           if(C.id===A.id||B.ids.some(id=>!skillOk(C,JOB[id])))continue;
-          const rC=R[C.id]||[],bC=bestPos(C,rC,B.ids,true);if(!bC)continue;
+          const rC=R[C.id]||[],bC=bestPos(C,rC,B.ids,true,minT);if(!bC)continue;
           if(!ok(A,bA.arr)||!ok(C,bC.arr))continue;
           const d=(bA.c-cA0)+(bC.c-costOf(simulate(C,rC)));
           if(!best||d<best.d)best={d,ch:{[A.id]:bA.arr,[C.id]:bC.arr},how:`${JOB[B.ids[0]].plate}… van ${A.name} naar ${C.name}, bezoek erbij bij ${A.name}`};
@@ -499,7 +509,7 @@ function repairPass(R,ws,pins,todoIds,deadline){
   }
   return gained;
 }
-function insertLoop(rest,R,ws){
+function insertLoop(rest,R,ws,minT){
   const base={};const upd=wid=>base[wid]=costOf(simulate(WRK[wid],R[wid]));ws.forEach(w=>upd(w.id));
   let units=unitsOf(rest);
   if(!units.length)return;
@@ -508,7 +518,7 @@ function insertLoop(rest,R,ws){
      herberekend te worden voor de resterende bezoeken — niet alles bij alle medewerkers opnieuw (dat maakte deze
      stap bij veel medewerkers en veel bezoeken onevenredig traag: O(bezoeken² × medewerkers) in plaats van
      O(bezoeken² ) hieronder). */
-  const calcOpt=(u,w)=>{const b=bestPos(w,R[w.id],u,true);return b?{w:w.id,arr:b.arr,d:b.c-base[w.id]}:null};
+  const calcOpt=(u,w)=>{const b=bestPos(w,R[w.id],u,true,minT);return b?{w:w.id,arr:b.arr,d:b.c-base[w.id]}:null};
   const optsOf=new Map();
   units.forEach(u=>{const opts=[];for(const w of ws){const o=calcOpt(u,w);if(o)opts.push(o)}opts.sort((a,b)=>a.d-b.d);optsOf.set(u,opts)});
   /* Index: welke medewerkers hebben al een bezoek op precies deze fysieke plek (voor stap 1 hieronder), zodat
@@ -529,7 +539,7 @@ function insertLoop(rest,R,ws){
     let direct=null;
     for(const u of units){
       const cand=locWorkers.get(locKey(u));if(!cand||!cand.size)continue;
-      const r=samePlaceFit(u,R,[...cand].map(id=>WRK[id]).filter(Boolean));
+      const r=samePlaceFit(u,R,[...cand].map(id=>WRK[id]).filter(Boolean),minT);
       if(r.fit&&(!direct||r.c<direct.c))direct={u,...r};
     }
     if(direct){place(direct.u,direct.w,direct.arr);continue}
@@ -552,13 +562,19 @@ function better(vN,cN,vO,cO){return vN<vO-.5||(vN<=vO+.01&&cN<cO-.5)}
    verslechteren; de ruil moet minstens 10 min niet-productieve tijd of 5% van de totale routescore opleveren; 10 punten per bezoek dat
    van zijn oorspronkelijke medewerker (orig) wordt weggehaald. */
 const IMP_MIN_NP=10,IMP_MIN_PCT=.05,PLAN_BUDGET_MS=500;/* rekentijd per kandidaat voor de ruilstap */
-function improve(R,ws,pins,within,orig,deadline){
-  orig=orig||{};const late=()=>deadline&&Date.now()>deadline;
+/* minT/frozen: alleen door autoPlan() meegegeven voor vandaag (zie daar) — een al begonnen (bevroren)
+   bezoek wordt door improve() helemaal niet aangeraakt (geen enkele zet, ook geen herschikking binnen
+   dezelfde medewerker), en geen enkele zet met een NIET-bevroren bezoek mag dat bezoek vóór minT laten
+   beginnen. Weggelaten (zoals bij een andere dag dan vandaag): ongewijzigd gedrag. */
+function improve(R,ws,pins,within,orig,deadline,minT,frozen){
+  orig=orig||{};frozen=frozen||new Set();const late=()=>deadline&&Date.now()>deadline;
   const C={};const ev=wid=>{const s=simulate(WRK[wid],R[wid]);return{c:costOf(s),v:violOf(s),np:npOf(s),pm:s.pauseMissing?1:0}};
   ws.forEach(w=>C[w.id]=ev(w.id));
   const total=()=>ws.reduce((t,w)=>t+C[w.id].c,0);
   const pen=(ids,from,to)=>{const id=ids[0];return orig[id]===from?W_MOVE:orig[id]===to?-W_MOVE:0};
-  const mk=(A,arr)=>{const s=simulate(A,arr);return{c:costOf(s),v:violOf(s),np:npOf(s),pm:s.pauseMissing?1:0}};
+  const mk=(A,arr)=>{const s=simulate(A,arr);return{c:costOf(s),v:violOf(s),np:npOf(s),pm:s.pauseMissing?1:0,s}};
+  /* true als één van de (niet-bevroren) ids in deze simulatie vóór minT begint: zo'n kandidaat wordt nooit overgenomen. */
+  const badMin=(res,ids)=>minT!=null&&ids.some(id=>{if(frozen.has(id))return false;const g=res.s.seg.find(x=>x.k==='job'&&x.id===id);return g&&g.a<minT});
   const crossOk=(oA,oB,nA,nB,p)=>{
     const vo=oA.v+oB.v,vn=nA.v+nB.v;
     if(vn<vo-.5)return true;
@@ -568,12 +584,12 @@ function improve(R,ws,pins,within,orig,deadline){
   };
   /* Samengestelde zet: 1-2 bezoeken van A ruilen tegen 0-2 bezoeken van B (dekt 'twee samen verplaatsen' en 'één tegen twee ruilen').
      Alleen geprobeerd als de enkelvoudige zetten niets meer opleveren. */
-  const ins=(W,r,blks)=>{let a=r;for(const b of blks){const x=bestPos(W,a,b.ids,false);if(!x)return null;a=x.arr}return a};
+  const ins=(W,r,blks)=>{let a=r;for(const b of blks){const x=bestPos(W,a,b.ids,false,minT);if(!x)return null;a=x.arr}return a};
   const subsets=(arr,min,max)=>{const out=[];if(min<=0)out.push([]);for(let i=0;i<arr.length;i++){if(max>=1&&min<=1)out.push([arr[i]]);if(max>=2)for(let k=i+1;k<arr.length;k++)out.push([arr[i],arr[k]])}return out};
   const compound=()=>{
     for(const A of ws)for(const B of ws){if(A.id===B.id)continue;if(late())return false;
-      const ba=blocksOf(R[A.id]).filter(b=>!b.ids.some(id=>pins[id]||!skillOk(B,JOB[id])));
-      const bb=blocksOf(R[B.id]).filter(b=>!b.ids.some(id=>pins[id]||!skillOk(A,JOB[id])));
+      const ba=blocksOf(R[A.id]).filter(b=>!b.ids.some(id=>pins[id]||frozen.has(id)||!skillOk(B,JOB[id])));
+      const bb=blocksOf(R[B.id]).filter(b=>!b.ids.some(id=>pins[id]||frozen.has(id)||!skillOk(A,JOB[id])));
       for(const SA of subsets(ba,1,2))for(const SB of subsets(bb,0,2)){
         if(SA.length===1&&SB.length<=1)continue;if(SB.length>SA.length)continue;
         const outA=new Set(SA.flatMap(b=>b.ids)),outB=new Set(SB.flatMap(b=>b.ids));
@@ -590,6 +606,7 @@ function improve(R,ws,pins,within,orig,deadline){
     outer:for(const A of ws){
       const ra=R[A.id],blocks=blocksOf(ra);
       for(const blk of blocks){
+        if(blk.ids.some(id=>frozen.has(id)))continue; /* al begonnen: geen enkele zet voor dit bezoek */
         const rem=ra.filter(id=>!blk.ids.includes(id));
         const pinned=blk.ids.some(id=>pins[id]);
         const targets=(within||pinned)?[A]:ws;
@@ -599,17 +616,18 @@ function improve(R,ws,pins,within,orig,deadline){
           const rb=B.id===A.id?rem:R[B.id];
           for(let p=0;p<=rb.length;p++){
             const arr=rb.slice(0,p).concat(blk.ids,rb.slice(p));
-            if(B.id===A.id){const n=mk(A,arr);if(better(n.v,n.c,C[A.id].v,C[A.id].c)){R[A.id]=arr;C[A.id]=n;changed=true;break outer}continue}
+            if(B.id===A.id){const n=mk(A,arr);if(better(n.v,n.c,C[A.id].v,C[A.id].c)&&!badMin(n,blk.ids)){R[A.id]=arr;C[A.id]=n;changed=true;break outer}continue}
             if(!nRem)nRem=mk(A,rem);
             const nB=mk(B,arr);
-            if(crossOk(C[A.id],C[B.id],nRem,nB,pen(blk.ids,A.id,B.id))){R[A.id]=rem;R[B.id]=arr;C[A.id]=nRem;C[B.id]=nB;changed=true;break outer}
+            if(crossOk(C[A.id],C[B.id],nRem,nB,pen(blk.ids,A.id,B.id))&&!badMin(nB,blk.ids)){R[A.id]=rem;R[B.id]=arr;C[A.id]=nRem;C[B.id]=nB;changed=true;break outer}
           }
         }
       }
       if(!within)for(const B of ws){if(B.id<=A.id)continue;
-        for(const a of blocksOf(R[A.id])){if(a.ids.some(id=>pins[id]||!skillOk(B,JOB[id])))continue;
-          for(const b of blocksOf(R[B.id])){if(b.ids.some(id=>pins[id]||!skillOk(A,JOB[id])))continue;
-            const nA=bestPos(A,R[A.id].filter(id=>!a.ids.includes(id)),b.ids,false),nB=bestPos(B,R[B.id].filter(id=>!b.ids.includes(id)),a.ids,false);
+        for(const a of blocksOf(R[A.id])){if(a.ids.some(id=>pins[id]||frozen.has(id)||!skillOk(B,JOB[id])))continue;
+          for(const b of blocksOf(R[B.id])){if(b.ids.some(id=>pins[id]||frozen.has(id)||!skillOk(A,JOB[id])))continue;
+            const nA=bestPos(A,R[A.id].filter(id=>!a.ids.includes(id)),b.ids,false,minT),nB=bestPos(B,R[B.id].filter(id=>!b.ids.includes(id)),a.ids,false,minT);
+            if(!nA||!nB)continue;
             const eA=mk(A,nA.arr),eB=mk(B,nB.arr);
             if(crossOk(C[A.id],C[B.id],eA,eB,pen(a.ids,A.id,B.id)+pen(b.ids,B.id,A.id))){R[A.id]=nA.arr;R[B.id]=nB.arr;C[A.id]=eA;C[B.id]=eB;changed=true;break outer}
           }
@@ -617,8 +635,9 @@ function improve(R,ws,pins,within,orig,deadline){
       }
       const bl=blocksOf(R[A.id]);
       for(let i=0;i<bl.length-1;i++)for(let k=i+1;k<bl.length;k++){
+        if(bl.slice(i,k+1).some(b=>b.ids.some(id=>frozen.has(id))))continue; /* bevroren bezoek: volgorde niet aanraken */
         const nb=bl.slice(0,i).concat(bl.slice(i,k+1).reverse(),bl.slice(k+1));const arr=nb.flatMap(b=>b.ids);
-        const n=mk(A,arr);if(better(n.v,n.c,C[A.id].v,C[A.id].c)){R[A.id]=arr;C[A.id]=n;changed=true;break outer}
+        const n=mk(A,arr);if(better(n.v,n.c,C[A.id].v,C[A.id].c)&&!badMin(n,arr.filter(id=>!frozen.has(id)))){R[A.id]=arr;C[A.id]=n;changed=true;break outer}
       }
     }
     if(!changed&&!within&&compound())changed=true;
@@ -659,24 +678,31 @@ function cleanPlan(date){
    een WEL al geplaatste opdracht bij dezelfde klant/locatie, stiekem in iemands route terecht kunnen komen.
    visitIds() zelf kijkt naar ALLE opdrachten van die dag (kent P.skip niet), dus ook de expansie van een
    bezoek moet expliciet opnieuw gefilterd worden, niet alleen de groep-"zaadjes" hierboven. */
-function enforceVisits(date,R,pins,blocked,jobs,skipped){
+function enforceVisits(date,R,pins,blocked,jobs,skipped,minT,frozen){
+  frozen=frozen||new Set();
   const vm=visitMapDay(date);VC[date]=vm;skipped=skipped||(()=>false);
+  /* Huidige medewerker per id (vóór eventuele verplaatsing hieronder): een bevroren (al begonnen) lid
+     van een bezoek mag nooit verplaatst worden, dus het bezoek moet bij ZIJN medewerker blijven. */
+  const where={};Object.keys(R).forEach(wid=>(R[wid]||[]).forEach(id=>where[id]=wid));
   const groups={};(jobs||jobsOn(date)).forEach(j=>(groups[vm[j.id]]=groups[vm[j.id]]||[]).push(j.id));
   for(const v of Object.keys(groups)){
     const ids=visitIds(groups[v][0]).filter(x=>vm[x]===v&&!skipped(x));
     if(!ids.length)continue;
     const holders={};Object.keys(R).forEach(wid=>{const n=ids.filter(x=>R[wid].includes(x)).length;if(n)holders[wid]=n});
     const pinW=[...new Set(ids.map(x=>pins[x]).filter(Boolean))];
+    const frozenIds=ids.filter(x=>frozen.has(x)),frozenW=[...new Set(frozenIds.map(x=>where[x]).filter(Boolean))];
     const wids=Object.keys(holders);
     const contig=wids.length===1&&blocksOf(R[wids[0]]).filter(b=>b.loc===v).length===1;
-    if(wids.length===1&&holders[wids[0]]===ids.length&&contig&&(!pinW.length||pinW[0]===wids[0]))continue;
-    if(pinW.length>1){ids.forEach(x=>blocked.add(x));continue}
-    const target=pinW[0]||wids.sort((a,b)=>holders[b]-holders[a])[0];
-    Object.keys(R).forEach(wid=>{R[wid]=R[wid].filter(x=>!ids.includes(x))});
-    if(!target||!WRK[target]){ids.forEach(x=>blocked.add(x));continue}
-    const before=violOf(simulate(WRK[target],R[target]||[])),b=bestPos(WRK[target],R[target]||[],ids,false);
+    if(wids.length===1&&holders[wids[0]]===ids.length&&contig&&(!pinW.length||pinW[0]===wids[0])&&(!frozenW.length||frozenW[0]===wids[0]))continue;
+    const moveable=ids.filter(x=>!frozen.has(x));
+    if(pinW.length>1||frozenW.length>1||(pinW.length&&frozenW.length&&pinW[0]!==frozenW[0])){moveable.forEach(x=>blocked.add(x));continue}
+    const target=frozenW[0]||pinW[0]||wids.sort((a,b)=>holders[b]-holders[a])[0];
+    if(!target||!WRK[target]){moveable.forEach(x=>blocked.add(x));continue}
+    Object.keys(R).forEach(wid=>{R[wid]=R[wid].filter(x=>!moveable.includes(x))});
+    if(!moveable.length)continue; /* alleen bevroren leden in dit bezoek: niets te verplaatsen */
+    const before=violOf(simulate(WRK[target],R[target]||[])),b=bestPos(WRK[target],R[target]||[],moveable,false,minT);
     if(b&&violOf(b.s)<=before+.5)R[target]=b.arr;
-    else{const keep=ids.filter(x=>pins[x]===target);if(keep.length){const bp=bestPos(WRK[target],R[target]||[],keep,false);if(bp)R[target]=bp.arr}ids.filter(x=>!keep.includes(x)).forEach(x=>blocked.add(x))}
+    else{const keep=moveable.filter(x=>pins[x]===target);if(keep.length){const bp=bestPos(WRK[target],R[target]||[],keep,false,minT);if(bp)R[target]=bp.arr}moveable.filter(x=>!keep.includes(x)).forEach(x=>blocked.add(x))}
   }
 }
 /* Invariant: één logisch bezoek = één Visit-ID = één medewerker */
@@ -703,6 +729,20 @@ function autoPlan(date){
   const ws=D.workers.filter(w=>avail(w,date)&&!manW.has(w.id));
   const R={};D.workers.forEach(w=>{if(manW.has(w.id))R[w.id]=(P.routes[w.id]||[]).slice()});
   const bij=new Set(jobs.map(j=>j.id));ws.forEach(w=>R[w.id]=(P.routes[w.id]||[]).filter(id=>bij.has(id)&&(!pins[id]||pins[id]===w.id)));
+  /* Vandaag (ook bij de ALLEREERSTE planning van de dag — zie hieronder waarom die geen uitzondering
+     krijgt): afspraken die al begonnen zijn (hun huidige, gesimuleerde starttijd ligt vóór nu) blijven
+     exact op hun plek staan — zie improve()/insertLoop()/repairPass()/enforceVisits() hieronder. Alles
+     wat nog moet plaatsvinden mag wel geoptimaliseerd worden, maar nooit naar een tijdstip vóór nu (+
+     voorbereidingstijd, nowFloor()). Geen uitzondering voor een dag die nog nooit gepland is: staat
+     het bijvoorbeeld al 14:30 en klikt de planner voor het eerst op "Automatisch plannen" voor vandaag,
+     dan mag er nooit alsnog een afspraak om 09:00 verschijnen — die tijd is al voorbij, wat er ook nog
+     niet gepland was. Past een ochtendafspraak nergens meer, dan blijft hij gewoon "Niet ingepland" (zie
+     whyUnplanned()), precies zoals bij elke andere herberekening. Op een andere dag dan vandaag (of een
+     dag zonder enige datumgebonden grens) blijft dit ongewijzigd: minT is dan null, geen beperking. */
+  const minT=date===todayIso()?nowFloor():null;
+  const frozen=new Set();
+  if(minT!=null)ws.forEach(w=>{const r=R[w.id]||[];if(!r.length)return;const s=simulate(w,r,date);
+    r.forEach(id=>{const g=s.seg.find(x=>x.k==='job'&&x.id===id);if(g&&g.a<minT)frozen.add(id)})});
   /* Automatisch vastgezette afspraken die nog niet in de route van hun medewerker staan, daar alsnog plaatsen */
   Object.keys(pins).forEach(id=>{const wid=pins[id];if(!autoPin(id)||!R[wid]||!WRK[wid]||!bij.has(id)||R[wid].includes(id))return;const b=bestPos(WRK[wid],R[wid],[id],false);if(b)R[wid]=b.arr});
   const inR=()=>new Set(Object.values(R).flat());
@@ -717,12 +757,13 @@ function autoPlan(date){
   /* Drie kandidaat-verdelingen; elk krijgt de ruilstap. Gekozen wordt de beste op harde KPI's en daarna op kosten + stabiliteitspenalty.
      Een kandidaat die afwijkt van 'bestaand verbeteren' moet dezelfde drempel halen als een ruil (≥10 min niet-productieve tijd of ≥5% kosten). */
   const clone=X=>{const o={};Object.keys(X).forEach(k=>o[k]=X[k].slice());return o};
-  const base=clone(R),fresh=clone(R);ws.forEach(w=>fresh[w.id]=(R[w.id]||[]).filter(id=>pins[id]===w.id));
+  const base=clone(R),fresh=clone(R);ws.forEach(w=>fresh[w.id]=(R[w.id]||[]).filter(id=>pins[id]===w.id||frozen.has(id)));
   const todoOf=X=>{const s=new Set(Object.values(X).flat());return jobs.map(j=>j.id).filter(id=>!s.has(id)&&!blocked.has(id))};
   const kpi=X=>{const k={cars:0,pm:0,v:0,c:0,np:0,trav:0,km:0,moved:0};ws.forEach(w=>{const r=X[w.id]||[];const s=simulate(w,r,date);k.cars+=r.length;k.pm+=s.pauseMissing?1:0;k.v+=violOf(s);k.c+=costOf(s);k.np+=npOf(s);k.trav+=s.trav;k.km+=s.km;r.forEach(id=>{if(orig[id]&&orig[id]!==w.id&&visitIds(id)[0]===id)k.moved++})});k.score=k.c+W_MOVE*k.moved;return k};
-  const attempt=(start,mode)=>{const l0=REPAIR_LOG.length;const X=clone(start);COST_MODE=mode;try{insertLoop(todoOf(X),X,ws)}finally{COST_MODE='full'}
-    const rep0=todoOf(X);if(rep0.length)repairPass(X,ws,pins,rep0,Date.now()+PLAN_BUDGET_MS);
-    const before=clone(X);const dl=Date.now()+PLAN_BUDGET_MS;improve(X,ws,pins,false,orig,dl);const left=todoOf(X);if(left.length){insertLoop(left,X,ws);const rep1=todoOf(X);if(rep1.length)repairPass(X,ws,pins,rep1,Date.now()+PLAN_BUDGET_MS);improve(X,ws,pins,false,orig,dl+PLAN_BUDGET_MS/2)}return{X,before,rep:REPAIR_LOG.slice(l0)}};
+  const isFrozen=id=>frozen.has(id);
+  const attempt=(start,mode)=>{const l0=REPAIR_LOG.length;const X=clone(start);COST_MODE=mode;try{insertLoop(todoOf(X),X,ws,minT)}finally{COST_MODE='full'}
+    const rep0=todoOf(X);if(rep0.length)repairPass(X,ws,pins,rep0,Date.now()+PLAN_BUDGET_MS,minT,isFrozen);
+    const before=clone(X);const dl=Date.now()+PLAN_BUDGET_MS;improve(X,ws,pins,false,orig,dl,minT,frozen);const left=todoOf(X);if(left.length){insertLoop(left,X,ws,minT);const rep1=todoOf(X);if(rep1.length)repairPass(X,ws,pins,rep1,Date.now()+PLAN_BUDGET_MS,minT,isFrozen);improve(X,ws,pins,false,orig,dl+PLAN_BUDGET_MS/2,minT,frozen)}return{X,before,rep:REPAIR_LOG.slice(l0)}};
   const cands=[attempt(base,'full'),attempt(fresh,'travel'),attempt(fresh,'full')].map(a=>({...a,k:kpi(a.X)}));
   const hardBetter=(a,b)=>a.cars!==b.cars?a.cars>b.cars:a.pm!==b.pm?a.pm<b.pm:a.v<b.v-.5?true:a.v>b.v+.5?false:null;
   let pick=cands[0];
@@ -730,14 +771,14 @@ function autoPlan(date){
     if(h===true||(h===null&&c.k.score<pick.k.score-.5&&(pick.k.np-c.k.np>=IMP_MIN_NP||pick.k.score-c.k.score>=IMP_MIN_PCT*pick.k.score)))pick=c}
   ws.forEach(w=>R[w.id]=pick.X[w.id]||[]);
   /* Auto's binnen één bezoek in tijdvolgorde, als dat niet slechter is */
-  ws.forEach(w=>{const r=R[w.id]||[];if(r.length<2)return;const srt=blocksOf(r).flatMap(b=>b.ids.slice().sort((a,c)=>((t2m(JOB[a].from)??0)-(t2m(JOB[c].from)??0))||(a>c?1:-1)));
+  ws.forEach(w=>{const r=R[w.id]||[];if(r.length<2)return;const srt=blocksOf(r).flatMap(b=>b.ids.some(id=>frozen.has(id))?b.ids:b.ids.slice().sort((a,c)=>((t2m(JOB[a].from)??0)-(t2m(JOB[c].from)??0))||(a>c?1:-1)));
     if(srt.join()===r.join())return;const s0=simulate(w,r,date),s1=simulate(w,srt,date);if(violOf(s1)<=violOf(s0)+.01&&costOf(s1)<=costOf(s0)+.01)R[w.id]=srt});
   /* Toelichting voor de planner: verschil met de vorige planning (of, zonder vorige planning, met de eerste plaatsing) */
   {const ref=Object.keys(orig).length?(()=>{const o={};ws.forEach(w=>o[w.id]=(P.routes[w.id]||[]).filter(id=>bij.has(id)));return o})():pick.before;
    const m0={};ws.forEach(w=>(ref[w.id]||[]).forEach(id=>m0[id]=w.id));const mv=new Set();ws.forEach(w=>(R[w.id]||[]).forEach(id=>{if(m0[id]&&m0[id]!==w.id)mv.add(visitOf(id))}));
    const k0=kpi(ref),k1=pick.k;
    P.lastImprove={moved:mv.size,trav:Math.round(k0.trav-k1.trav),km:Math.round(k0.km-k1.km),np:Math.round(k0.np-k1.np),repaired:(pick.rep||[]).filter(x=>Object.values(R).flat().some(id=>JOB[id]&&x.startsWith((JOB[id].plate||id)+':'))),at:Date.now()};}
-  enforceVisits(date,R,pins,blocked,jobs,id=>skip[id]&&!pins[id]);
+  enforceVisits(date,R,pins,blocked,jobs,id=>skip[id]&&!pins[id],minT,frozen);
   P.routes=R;P.auto=Date.now();P.edited=manW.size?Date.now():0;
   const bad=visitInvariant(date);if(bad.length)console.warn('Visit-invariant geschonden',bad);
   if(typeof window!=='undefined'&&window.VISITDIAG)console.table(visitDiag(date));

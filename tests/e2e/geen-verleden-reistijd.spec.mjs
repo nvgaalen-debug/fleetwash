@@ -78,12 +78,15 @@ test("De reistijd kan de vroegst toegestane starttijd verder naar achteren duwen
 test("'Beste plek in de rit' blijft 'Niet ingepland' (met duidelijke melding) als er voor vandaag nergens meer een geschikte plek is, in plaats van terug te vallen op het verleden", async ({ page }) => {
   const state = seedState("technische-dienst", DAG);
   await resetServer(page.request, state);
+  // Eerst vroeg op de dag plannen (08:30), zodat er een normale planning voor vandaag staat.
+  await page.clock.setFixedTime(new Date(`${DAG}T08:30:00+01:00`));
+  await openApp(page, DAG);
+  await page.evaluate(() => { delete D.plans[S.date]; autoPlan(S.date); save(); });
+  await expect(page.locator(".blk.job").first()).toBeVisible(); // eerste (vrije) planning van de dag staat
+
   // Vlak voor het einde van de werkdag (16:00): er is geen tijd meer over om een nieuwe afspraak
   // "op de beste plek" te plannen zonder vóór nu uit te komen.
   await page.clock.setFixedTime(new Date(`${DAG}T15:55:00+01:00`));
-  await openApp(page, DAG);
-  await page.evaluate(() => { S.tab = "planning"; render(); });
-  await expect(page.locator(".blk.job").first()).toBeVisible(); // eerste (vrije) planning van de dag staat
 
   const result = await page.evaluate((DAG) => {
     // "Beste plek in de rit", zoals newJobAt()/het rechtsklikmenu dat aanroepen: geen expliciet

@@ -456,8 +456,7 @@ const ctxBtn=(act,lab,attrs='',sub='')=>`<button role="menuitem" data-act="${act
    Null als 'date' niet vandaag is: dan geldt geen grens. */
 function minStartToday(date){
   if(date!==todayIso())return null;
-  const lead=D.settings.voorbereidingMin!=null&&D.settings.voorbereidingMin!==''?+D.settings.voorbereidingMin:15;
-  const now=new Date();return Math.ceil((now.getHours()*60+now.getMinutes()+lead)/15)*15;
+  return nowFloor();
 }
 function onContext(e){
   if(S.tab!=='planning')return;

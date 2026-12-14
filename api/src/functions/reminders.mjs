@@ -17,15 +17,16 @@
 // betrouwbaar tijdstip (dat hangt af van de ritsimulatie, die alleen in de browser draait) en wordt
 // er dus ook geen herinnering gestuurd.
 //
-// Voor het logo in de herinneringsmail (zie emailLogoUrl() in de browser) moet de server het eigen,
-// publieke adres van de app kennen — iets wat een achtergrondtaak zonder inkomend verzoek niet uit
-// een request kan afleiden. Zet daarvoor optioneel PUBLIC_BASE_URL (bijv. https://mijn-app.nl) in de
-// omgevingsinstellingen; zonder PUBLIC_BASE_URL (en zonder de door Azure meestal al gezette
-// WEBSITE_HOSTNAME) wordt de herinneringsmail gewoon verstuurd, maar dan zonder logo.
+// Voor het logo in de herinneringsmail: anders dan de gewone bevestigingsmail (die een <img src>
+// naar /api/logo gebruikt, want die wordt in de browser opgebouwd, waar het eigen adres wel bekend
+// is) zet deze achtergrondtaak de logo-afbeelding zelf — rechtstreeks uit dezelfde Blob Storage
+// (branding/logo) — als data-URI in de e-mail. Zo is er geen publiek adres van de app nodig en werkt
+// het logo ook als de app achter een wisselend of nog onbekend domein draait.
 
 import { app } from "@azure/functions";
 import { readState, updateState } from "./state.mjs";
 import { sendMail } from "./email.mjs";
+import { getStore } from "../lib/store.mjs";
 
 const ACCENT_BY_PROFIEL = { "schoonmaak-gebouwen": "#0d8a6c", "technische-dienst": "#a15a08" };
 const APPNAAM_BY_PROFIEL = { "schoonmaak-gebouwen": "Mijn Schoonmaakroute", "technische-dienst": "Mijn Servicedienst" };
@@ -38,7 +39,13 @@ function subst(s, data) {
   return String(s || "").replace(/\{(\w+)\}/g, (m, k) => (data[k] != null && data[k] !== "" ? String(data[k]) : m));
 }
 function substHtml(s, data) {
-  return String(s || "").replace(/\{(\w+)\}/g, (m, k) => (k === "logo" ? String(data.logo || "") : data[k] != null && data[k] !== "" ? esc(String(data[k])) : m));
+  return String(s || "").replace(/\{(\w+)\}/g, (m, k) => (k === "logo" || k === "header" ? String(data[k] || "") : data[k] != null && data[k] !== "" ? esc(String(data[k])) : m));
+}
+// {header}: zie emailHeaderHtml() in js/05c-email.js voor de toelichting — zelfde gedrag, hier als
+// server-side kopie omdat deze achtergrondtaak geen browsercode kan hergebruiken.
+function headerHtml(logo, bedrijf, accent) {
+  if (logo) return `<tr><td style="padding:18px 24px">${logo}</td></tr>`;
+  return `<tr><td style="background:${esc(accent)};color:#ffffff;padding:18px 24px;border-radius:8px 8px 0 0;font-size:17px;font-weight:bold">${esc(bedrijf)}</td></tr>`;
 }
 function htmlToText(html) {
   return String(html || "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>/gi, "\n\n").replace(/<[^>]+>/g, "")
@@ -48,7 +55,7 @@ function htmlToText(html) {
 const REMINDER_DEFAULT_TPL = {
   subject: "Herinnering: uw afspraak op {datum}",
   body: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1a1a1a">
-<tr><td style="background:{accent};color:#ffffff;padding:18px 24px;border-radius:8px 8px 0 0;font-size:17px;font-weight:bold">{logo}{bedrijf}</td></tr>
+{header}
 <tr><td style="border:1px solid #e3e3e3;border-top:none;border-radius:0 0 8px 8px;padding:24px">
 <p style="margin:0 0 16px">Beste {klant},</p>
 <p style="margin:0 0 18px">Een korte herinnering aan uw afspraak:</p>
@@ -65,17 +72,21 @@ const REMINDER_DEFAULT_TPL = {
 </table>`,
 };
 
-function publicBaseUrl() {
-  if (process.env.PUBLIC_BASE_URL) return process.env.PUBLIC_BASE_URL.replace(/\/+$/, "");
-  if (process.env.WEBSITE_HOSTNAME) return `https://${process.env.WEBSITE_HOSTNAME}`;
-  return null;
-}
-function logoHtml(es) {
+// Logo als data-URI (base64, ingebed in de e-mail zelf): geen publiek adres van de app nodig.
+// Sommige mailclients (met name Outlook desktop) tonen ingebedde afbeeldingen soms wat minder
+// betrouwbaar dan een echte link, maar dat weegt niet op tegen een instelling die moet kloppen voor
+// het logo alleen al werkt — en de meeste clients (Gmail, Apple Mail, webmail) tonen een data-URI
+// gewoon prima.
+async function logoHtml(es) {
   if (!es || !es.hasLogo) return "";
-  const base = publicBaseUrl();
-  if (!base) return "";
-  const src = `${base}/api/logo${es.logoAt ? "?v=" + encodeURIComponent(es.logoAt) : ""}`;
-  return `<img src="${esc(src)}" alt="" height="32" style="vertical-align:middle;margin-right:10px;border:0;display:inline-block">`;
+  try {
+    const f = await getStore({ name: "wasroute" }).getRaw("branding/logo");
+    if (!f || !f.buf) return "";
+    const src = `data:${f.type || "image/png"};base64,${Buffer.from(f.buf).toString("base64")}`;
+    return `<img src="${esc(src)}" alt="" height="32" style="vertical-align:middle;margin-right:10px;border:0;display:inline-block">`;
+  } catch (e) {
+    return "";
+  }
 }
 function fmtDatum(iso) {
   try {
@@ -129,11 +140,12 @@ async function run(_myTimer, context) {
   const accent = ACCENT_BY_PROFIEL[profiel] || DEFAULT_ACCENT;
   const bedrijf = APPNAAM_BY_PROFIEL[profiel] || DEFAULT_APPNAAM;
   const tpl = (data.emailTemplates && data.emailTemplates.reminder) || REMINDER_DEFAULT_TPL;
-  const logo = logoHtml(es);
+  const logo = await logoHtml(es);
+  const header = headerHtml(logo, bedrijf, accent);
 
   const results = [];
   for (const d of due) {
-    const tdata = { klant: d.klant, email: d.log.to, adres: d.adres, datum: fmtDatum(d.log.startISO), tijd: d.log.tijd || "", bedrijf, accent, logo };
+    const tdata = { klant: d.klant, email: d.log.to, adres: d.adres, datum: fmtDatum(d.log.startISO), tijd: d.log.tijd || "", bedrijf, accent, logo, header };
     const subject = subst(tpl.subject, tdata), html = substHtml(tpl.body, tdata), text = htmlToText(html);
     let status = "failed", error = "";
     try {

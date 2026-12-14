@@ -31,22 +31,31 @@ function emailAccent(){
 }
 // Voorbeeldgegevens voor de testmail en de sjabloon-preview (geen echte afspraak nodig).
 function emailSampleData(klant,email){
+  const bedrijf=T.appNaam||'',accent=emailAccent(),logo=emailLogoHtml();
   return{klant,email,adres:'Teststraat 1, 1234 AB Teststad',
-    datum:fdate(todayIso(),{weekday:'long',day:'numeric',month:'long',year:'numeric'}),tijd:'10:00–11:00',bedrijf:T.appNaam||'',accent:emailAccent(),logo:emailLogoHtml()};
+    datum:fdate(todayIso(),{weekday:'long',day:'numeric',month:'long',year:'numeric'}),tijd:'10:00–11:00',bedrijf,accent,logo,header:emailHeaderHtml(logo,bedrijf,accent)};
 }
 // Logo (optioneel, geüpload bij Beheer > API koppelingen > E-mail, opgeslagen via /api/logo in
 // Blob Storage): de afbeelding zelf staat niet in D (dat zou elke planner-browser log opblazen),
 // alleen een vlag + tijdstip zodat de URL met een cache-buster kan worden opgebouwd. {logo} in het
 // sjabloon wordt dit kant-en-klare, al-escapete <img>-fragment (of niets als er geen logo is) —
-// zie de uitzondering voor 'logo' in emailSubstHtml hieronder.
+// zie de uitzondering voor 'logo' (en 'header', zie emailHeaderHtml) in emailSubstHtml hieronder.
 function emailLogoUrl(){return(typeof location!=='undefined'?location.origin:'')+'/api/logo'+((D.settings.email||{}).logoAt?'?v='+D.settings.email.logoAt:'')}
 function emailLogoHtml(){
   if(!(D.settings.email&&D.settings.email.hasLogo))return'';
   return`<img src="${esc(emailLogoUrl())}" alt="" height="32" style="vertical-align:middle;margin-right:10px;border:0;display:inline-block">`;
 }
+// {header}: het bovenste balkje van het standaardsjabloon, dat vanzelf wisselt met/zonder logo — met
+// een eigen logo is de gekleurde balk mét bedrijfsnaam ernaast al snel dubbelop (de merknaam staat
+// al in het logo), dus dan toont {header} alleen het logo, zonder kleur en zonder de naam er nog
+// eens bij. Zonder logo blijft het de vertrouwde gekleurde balk met bedrijfsnaam.
+function emailHeaderHtml(logo,bedrijf,accent){
+  if(logo)return`<tr><td style="padding:18px 24px">${logo}</td></tr>`;
+  return`<tr><td style="background:${esc(accent)};color:#ffffff;padding:18px 24px;border-radius:8px 8px 0 0;font-size:17px;font-weight:bold">${esc(bedrijf)}</td></tr>`;
+}
 const EMAIL_DEFAULT_TPL={subject:'Bevestiging afspraak {datum}',
   body:`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1a1a1a">
-<tr><td style="background:{accent};color:#ffffff;padding:18px 24px;border-radius:8px 8px 0 0;font-size:17px;font-weight:bold">{logo}{bedrijf}</td></tr>
+{header}
 <tr><td style="border:1px solid #e3e3e3;border-top:none;border-radius:0 0 8px 8px;padding:24px">
 <p style="margin:0 0 16px">Beste {klant},</p>
 <p style="margin:0 0 18px">Hierbij bevestigen wij uw afspraak:</p>
@@ -68,7 +77,7 @@ function emailTpl(){return(D.emailTemplates&&D.emailTemplates.confirmation)||EMA
 // sjabloon en de {token}-vervanging heeft — zie de toelichting bovenaan reminders.mjs.
 const EMAIL_REMINDER_DEFAULT_TPL={subject:'Herinnering: uw afspraak op {datum}',
   body:`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1a1a1a">
-<tr><td style="background:{accent};color:#ffffff;padding:18px 24px;border-radius:8px 8px 0 0;font-size:17px;font-weight:bold">{logo}{bedrijf}</td></tr>
+{header}
 <tr><td style="border:1px solid #e3e3e3;border-top:none;border-radius:0 0 8px 8px;padding:24px">
 <p style="margin:0 0 16px">Beste {klant},</p>
 <p style="margin:0 0 18px">Een korte herinnering aan uw afspraak:</p>
@@ -90,7 +99,7 @@ function emailSubst(s,data){return String(s||'').replace(/\{(\w+)\}/g,(m,k)=>dat
 // wordt ge-escaped, zodat klantgegevens de opmaak niet kunnen breken of ongewenste HTML inbrengen.
 // Uitzondering: {logo} is al kant-en-klare (en al veilige) HTML die we zelf opbouwden — dat token
 // wordt altijd vervangen (ook door niets, als er geen logo is), in plaats van nogmaals te escapen.
-function emailSubstHtml(s,data){return String(s||'').replace(/\{(\w+)\}/g,(m,k)=>k==='logo'?String(data.logo||''):(data[k]!=null&&data[k]!==''?esc(String(data[k])):m))}
+function emailSubstHtml(s,data){return String(s||'').replace(/\{(\w+)\}/g,(m,k)=>(k==='logo'||k==='header')?String(data[k]||''):(data[k]!=null&&data[k]!==''?esc(String(data[k])):m))}
 // Beste-poging platte-tekstversie van het HTML-sjabloon, als fallback voor mailclients zonder HTML.
 function emailHtmlToText(html){return String(html||'').replace(/<br\s*\/?>/gi,'\n').replace(/<\/p>/gi,'\n\n').replace(/<[^>]+>/g,'').replace(/&nbsp;/gi,' ').replace(/&amp;/gi,'&').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/\n{3,}/g,'\n\n').trim()}
 // Het exacte, bevestigde beginmoment van een afspraak, als harde (DST-veilige) UTC-waarde — nodig
@@ -107,8 +116,9 @@ function lastEmailLog(ids){return(D.emailLog||[]).filter(x=>x.jobKey===emailKey(
 function emailLogAdd(rec){D.emailLog=(D.emailLog||[]).filter(x=>x.id!==rec.id).concat(rec);if(D.emailLog.length>500)D.emailLog=D.emailLog.slice(-500);save()}
 function emailDataFor(ids,date,timeLabel){
   const j0=JOB[ids[0]];if(!j0)return null;const l=LOC[j0.locationId]||{};const cu=CUS[l.customerId]||{};
+  const bedrijf=(typeof T!=='undefined'&&T.appNaam)||'',accent=emailAccent(),logo=emailLogoHtml();
   return{klant:cu.name||'',email:cu.email||'',adres:[l.address,[l.postcode,l.city].filter(Boolean).join(' ')].filter(Boolean).join(', '),
-    datum:fdate(date,{weekday:'long',day:'numeric',month:'long',year:'numeric'}),tijd:timeLabel||'',bedrijf:(typeof T!=='undefined'&&T.appNaam)||'',accent:emailAccent(),logo:emailLogoHtml()};
+    datum:fdate(date,{weekday:'long',day:'numeric',month:'long',year:'numeric'}),tijd:timeLabel||'',bedrijf,accent,logo,header:emailHeaderHtml(logo,bedrijf,accent)};
 }
 /* ---- Beheer > API koppelingen > E-mail: instellingen, sjabloon, testmail ---- */
 function emailStatusChip(){
@@ -164,7 +174,7 @@ function emailBoxHtml(){
       <button class="btn sm" data-act="emailtest"${SERVER?'':' disabled title="Werkt op een gehoste versie van deze app"'}>${I.send} Testmail versturen</button></div>`;
   const remTpl=emailTplReminder();
   const sjablonenTab=`<h3 style="margin:0 0 6px;font-size:15px">Afspraakbevestiging</h3>
-    <p class="hint" style="margin:0 0 8px">Tokens die worden ingevuld: <code>{klant}</code> <code>{datum}</code> <code>{tijd}</code> <code>{adres}</code> <code>{bedrijf}</code> <code>{logo}</code>. Het bericht is HTML — eenvoudige opmaak zoals <code>&lt;b&gt;</code>, <code>&lt;br&gt;</code>, <code>&lt;p&gt;</code> en <code>&lt;a href="..."&gt;</code> werkt. <code>{logo}</code> wordt het logo-plaatje (of niets, als er geen logo is ingesteld bij Instellingen) — zelf geen tags omheen zetten.</p>
+    <p class="hint" style="margin:0 0 8px">Tokens die worden ingevuld: <code>{klant}</code> <code>{datum}</code> <code>{tijd}</code> <code>{adres}</code> <code>{bedrijf}</code> <code>{logo}</code> <code>{header}</code>. Het bericht is HTML — eenvoudige opmaak zoals <code>&lt;b&gt;</code>, <code>&lt;br&gt;</code>, <code>&lt;p&gt;</code> en <code>&lt;a href="..."&gt;</code> werkt. <code>{logo}</code> wordt het logo-plaatje (of niets zonder logo); <code>{header}</code> is de bovenste balk van het standaardsjabloon en wisselt vanzelf: de gekleurde balk met bedrijfsnaam zonder logo, of juist alleen het logo (zonder kleur/naam erbij) als er een logo is ingesteld bij Instellingen. Zelf geen tags omheen zetten.</p>
     <div class="settings">
       <label class="fld wide"><span>Onderwerp</span><input id="email_tpl_subject" value="${esc(tpl.subject)}"></label>
       <label class="fld wide"><span>Bericht (HTML)</span><textarea id="email_tpl_body" rows="8" style="font-family:monospace">${esc(tpl.body)}</textarea></label>

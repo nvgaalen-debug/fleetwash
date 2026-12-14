@@ -35,6 +35,16 @@ test("Herinneringsmail: aan/uit, uren en eigen sjabloon opslaan bij Beheer > API
   // Sjabloon staat op het tabje Sjablonen, naast (niet in plaats van) de bevestiging.
   await emailBox.locator('[data-act="emailsubtab"][data-v="sjablonen"]').click();
   await expect(emailBox.locator("#email_tpl_subject")).toBeVisible();
+
+  // Standaardsjabloon (nog niet aangepast): zonder logo toont {header} de gekleurde balk met
+  // bedrijfsnaam, zoals voorheen.
+  await emailBox.locator('[data-act="emailremtplpreview"]').click();
+  const defaultPreview = page.locator('.dlg', { hasText: 'Voorbeeld e-mail' });
+  const defaultHeader = await defaultPreview.locator("div.small").evaluate((el) => el.innerHTML.split("Beste ")[0]);
+  expect(defaultHeader).toMatch(/background:/);
+  expect(defaultHeader).toContain("Mijn Wasroute");
+  await defaultPreview.locator('[data-act="emailpreviewx"]').click();
+
   await emailBox.locator("#email_rem_subject").fill("Niet vergeten, {klant}!");
   await emailBox.locator("#email_rem_body").fill("<p>Tot zo, {klant}! Om {tijd} op {adres}.</p>");
   await emailBox.locator('[data-act="emailremtplsave"]').click();

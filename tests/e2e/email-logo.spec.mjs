@@ -39,11 +39,15 @@ test("logo uploaden verschijnt in instellingen en in het sjabloon-voorbeeld, en 
   expect(direct.ok()).toBe(true);
   expect(direct.headers()["content-type"]).toBe("image/png");
 
-  // Het standaardsjabloon toont het logo naast de bedrijfsnaam.
+  // Het standaardsjabloon toont, zodra er een logo is, alleen het logo bovenaan — niet meer de
+  // gekleurde balk met de bedrijfsnaam ernaast (dat zou met een eigen logo al snel dubbelop zijn).
   await emailBox.locator('[data-act="emailsubtab"][data-v="sjablonen"]').click();
   await emailBox.locator('[data-act="emailtplpreview"]').click();
   const tplPreview = page.locator('.dlg', { hasText: 'Voorbeeld e-mail' });
   await expect(tplPreview.locator("img")).toHaveCount(1);
+  const headerHtml = await tplPreview.locator("div.small").evaluate((el) => el.innerHTML.split("Beste ")[0]);
+  expect(headerHtml).not.toMatch(/background:/);
+  expect(headerHtml).not.toContain("Mijn Wasroute");
   await tplPreview.locator('[data-act="emailpreviewx"]').click();
 
   // Weer verwijderen.

@@ -10,16 +10,18 @@ process.env.EMAIL_PROVIDER = "smtp";
 process.env.SMTP_HOST = "smtp.test"; process.env.SMTP_USER = "u"; process.env.SMTP_PASS = "p";
 
 const { resetTables } = await import("../server/fakes/data-tables.mjs");
+const { resetBlobs } = await import("../server/fakes/storage-blob.mjs");
 const { resetSmtp, smtpCalls, smtpThrowNext } = await import("../server/fakes/nodemailer.mjs");
 await import("../../api/src/functions/email.mjs");
 const { updateState, readState } = await import("../../api/src/functions/state.mjs");
+const { getStore } = await import("../../api/src/lib/store.mjs");
 const { TIMERS } = await import("../server/fakes/azure-functions.mjs");
 await import("../../api/src/functions/reminders.mjs");
 
 const run = TIMERS.find((t) => t.name === "email-reminders").handler;
 
-beforeEach(() => { resetTables(); resetSmtp(); });
-afterEach(() => { resetTables(); resetSmtp(); });
+beforeEach(() => { resetTables(); resetBlobs(); resetSmtp(); });
+afterEach(() => { resetTables(); resetBlobs(); resetSmtp(); });
 
 function basisData({ reminderEnabled = true, reminderHours = 24, startISO, type = "confirmation", status = "sent" } = {}) {
   return {
@@ -95,6 +97,60 @@ test("respecteert een eigen sjabloon (D.emailTemplates.reminder)", async () => {
   const call = smtpCalls()[0];
   assert.equal(call.msg.subject, "Niet vergeten, Jansen!");
   assert.match(call.msg.html || call.msg.text || "", /Jansen/);
+});
+
+test("zet het logo als data-URI in de herinneringsmail (rechtstreeks uit Blob Storage, geen website-adres nodig)", async () => {
+  await getStore({ name: "wasroute" }).setRaw("branding/logo", Buffer.from("niet-een-echte-png"), "image/png");
+  const startISO = new Date(Date.now() + 2 * 3600000).toISOString();
+  await updateState(() => {
+    const d = basisData({ reminderHours: 24, startISO });
+    d.settings.email.hasLogo = true;
+    return d;
+  });
+  await run(null, { log: () => {} });
+  const call = smtpCalls()[0];
+  const verwacht = `data:image/png;base64,${Buffer.from("niet-een-echte-png").toString("base64")}`;
+  assert.ok((call.msg.html || "").includes(verwacht), "verwacht het logo als ingebedde data-URI");
+});
+
+test("geen logo-afbeelding in Blob Storage: geen crash, mail wordt gewoon verstuurd zonder logo", async () => {
+  const startISO = new Date(Date.now() + 2 * 3600000).toISOString();
+  await updateState(() => {
+    const d = basisData({ reminderHours: 24, startISO });
+    d.settings.email.hasLogo = true; // vlag aan, maar er staat (bijv. per ongeluk) geen bestand
+    return d;
+  });
+  await run(null, { log: () => {} });
+  const call = smtpCalls()[0];
+  assert.ok(call, "mail had alsnog verstuurd moeten worden");
+  assert.doesNotMatch(call.msg.html || "", /<img/);
+});
+
+test("{header}: zonder logo de gekleurde balk met bedrijfsnaam, geen <img>", async () => {
+  const startISO = new Date(Date.now() + 2 * 3600000).toISOString();
+  await updateState(() => basisData({ reminderHours: 24, startISO }));
+  await run(null, { log: () => {} });
+  const html = smtpCalls()[0].msg.html || "";
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /Mijn Wasroute/); // bedrijfsnaam voor profiel 'wassen'
+});
+
+test("{header}: met logo alleen het logo, geen gekleurde balk/bedrijfsnaam ernaast", async () => {
+  await getStore({ name: "wasroute" }).setRaw("branding/logo", Buffer.from("niet-een-echte-png"), "image/png");
+  const startISO = new Date(Date.now() + 2 * 3600000).toISOString();
+  await updateState(() => {
+    const d = basisData({ reminderHours: 24, startISO });
+    d.settings.email.hasLogo = true;
+    return d;
+  });
+  await run(null, { log: () => {} });
+  const html = smtpCalls()[0].msg.html || "";
+  assert.match(html, /<img/);
+  // De bedrijfsnaam staat verderop ("Met vriendelijke groet, {bedrijf}") maar niet meer in de
+  // kop/header samen met het logo — dat is precies wat {header} met een logo weglaat.
+  const header = html.split("Beste ")[0];
+  assert.doesNotMatch(header, /background:/);
+  assert.doesNotMatch(header, /Mijn Wasroute/);
 });
 
 test("mislukte verzending wordt als 'failed' gelogd, geen crash", async () => {

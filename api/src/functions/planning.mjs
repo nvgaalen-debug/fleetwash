@@ -41,6 +41,9 @@
 //                            { t, date, jobId, st:"issue"|"open", reason, note }   (ongewijzigd)
 //   GET  /api/handtekening?date=&jobId=&lijst=1   planner: lijst eerdere ondertekeningen (APP_PASSWORD)
 //   GET  /api/handtekening?date=&jobId=&id=<id>   planner: één eerdere ondertekening ophalen (APP_PASSWORD)
+//   GET  /api/werkbon?date=&jobId=   planner: werkbon als PDF downloaden (klant-/opdrachtgegevens,
+//                             uitgevoerde werkzaamheden, opmerkingen en de (huidige) ondertekening of de
+//                             reden waarom er niet ondertekend is)                       (APP_PASSWORD)
 //   GET  /api/berichten              planner: alle berichten (30 dagen)       (APP_PASSWORD)
 //   GET  /api/berichten?t=<token>    medewerker: eigen berichten
 //   POST /api/berichten  { action: "send", wids, text, urgent, date, ref }   planner      (APP_PASSWORD)
@@ -57,6 +60,7 @@
 
 import { app } from "@azure/functions";
 import { getStore } from "../lib/store.mjs";
+import PDFDocument from "pdfkit";
 
 const json = (data, status = 200) => ({
   status,
@@ -86,6 +90,110 @@ const beheerOk = (req) => {
   const pw = process.env.BEHEER_WACHTWOORD;
   return !pw || req.headers.get("x-beheer-password") === pw;
 };
+
+// ---- Werkbon als PDF (zie /api/werkbon) ----
+function fmtDatumTijd(iso) {
+  try {
+    return new Date(iso).toLocaleString("nl-NL", { day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }) + " uur";
+  } catch {
+    return iso || "";
+  }
+}
+
+async function werkbonPdf(w) {
+  const doc = new PDFDocument({ size: "A4", margin: 48 });
+  const chunks = [];
+  doc.on("data", (c) => chunks.push(c));
+  const done = new Promise((resolve, reject) => {
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("error", reject);
+  });
+
+  const RUST = "#9C4221", GRAY = "#6B7280", DARK = "#111827", BORDER = "#E5E7EB", SOFT = "#374151";
+  const left = doc.page.margins.left;
+  const W = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+
+  // Koptekst
+  doc.font("Helvetica-Bold").fontSize(18).fillColor(RUST).text("i-Service", left, doc.y);
+  doc.font("Helvetica").fontSize(9).fillColor(GRAY).text("Servicedienst Planner", left, doc.y);
+  doc.font("Helvetica-Bold").fontSize(18).fillColor(DARK).text("Werkbon", left, doc.page.margins.top, { width: W, align: "right" });
+  doc.font("Helvetica").fontSize(9).fillColor(GRAY).text(w.werkbonnummer || "-", left, doc.y, { width: W, align: "right" });
+
+  doc.moveDown(1.2);
+  doc.moveTo(left, doc.y).lineTo(left + W, doc.y).lineWidth(1).strokeColor(BORDER).stroke();
+  doc.moveDown(1);
+
+  // Klant- en opdrachtgegevens, twee kolommen
+  const gap = 24, colW = (W - gap) / 2, topY = doc.y;
+  doc.font("Helvetica-Bold").fontSize(9).fillColor(GRAY).text("KLANTGEGEVENS", left, topY, { width: colW, characterSpacing: 0.4 });
+  doc.font("Helvetica-Bold").fontSize(11).fillColor(DARK).text(w.klant || "-", left, doc.y, { width: colW });
+  if (w.contactpersoon && w.contactpersoon !== w.klant) doc.font("Helvetica").fontSize(10).fillColor(SOFT).text(w.contactpersoon, left, doc.y, { width: colW });
+  doc.font("Helvetica").fontSize(10).fillColor(SOFT).text([w.adres, [w.postcode, w.stad].filter(Boolean).join(" ")].filter(Boolean).join("\n"), left, doc.y, { width: colW });
+  if (w.telefoon) doc.text(w.telefoon, left, doc.y, { width: colW });
+  const leftBottom = doc.y;
+
+  const rightX = left + colW + gap;
+  doc.font("Helvetica-Bold").fontSize(9).fillColor(GRAY).text("OPDRACHTGEGEVENS", rightX, topY, { width: colW, characterSpacing: 0.4 });
+  doc.font("Helvetica").fontSize(10).fillColor(SOFT).text([w.type, w.vehicle].filter(Boolean).join(" — ") || "-", rightX, doc.y, { width: colW });
+  doc.text("Uitgevoerd door " + (w.medewerker || "-"), rightX, doc.y, { width: colW });
+  doc.text([fmtDatumTijd(w.datum), w.planTekst].filter(Boolean).join(", ") || "-", rightX, doc.y, { width: colW });
+  const rightBottom = doc.y;
+
+  doc.x = left;
+  doc.y = Math.max(leftBottom, rightBottom) + 20;
+
+  // Uitgevoerde werkzaamheden
+  doc.font("Helvetica-Bold").fontSize(12).fillColor(DARK).text("Uitgevoerde werkzaamheden", left, doc.y, { width: W });
+  doc.moveDown(0.4);
+  doc.font("Helvetica").fontSize(10).fillColor(SOFT).text("• " + ([w.type, w.vehicle].filter(Boolean).join(" — ") || "-"), left, doc.y, { width: W });
+  if (w.jobNotes) doc.text("• " + w.jobNotes, left, doc.y, { width: W });
+  doc.moveDown(1);
+  doc.x = left;
+
+  // Opmerkingen
+  doc.font("Helvetica-Bold").fontSize(12).fillColor(DARK).text("Opmerkingen", left, doc.y, { width: W });
+  doc.moveDown(0.4);
+  const opm = w.opmerking || "Geen opmerkingen genoteerd.";
+  const opmH = doc.heightOfString(opm, { width: W - 32 });
+  const opmBoxY = doc.y;
+  doc.roundedRect(left, opmBoxY, W, opmH + 32, 8).strokeColor(BORDER).lineWidth(1).stroke();
+  doc.font("Helvetica").fontSize(10).fillColor(SOFT).text(opm, left + 16, opmBoxY + 16, { width: W - 32 });
+  doc.y = opmBoxY + opmH + 32 + 20;
+  doc.x = left;
+
+  // Ondertekening
+  doc.font("Helvetica-Bold").fontSize(12).fillColor(DARK).text("Ondertekening", left, doc.y, { width: W });
+  doc.moveDown(0.4);
+  const boxY = doc.y, boxPad = 20;
+  const innerH = w.ondertekend && w.signature ? 100 : 60;
+  const boxH = innerH + boxPad * 2;
+  doc.roundedRect(left, boxY, W, boxH, 10).strokeColor(BORDER).lineWidth(1).stroke();
+
+  if (w.ondertekend && w.signature) {
+    const imgX = left + boxPad, imgY = boxY + boxPad, imgW = 200, textX = imgX + imgW + 20, textW = W - boxPad * 2 - imgW - 20;
+    const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(w.signature.img || "");
+    if (m) doc.image(Buffer.from(m[1], "base64"), imgX, imgY, { fit: [imgW, 70] });
+    doc.font("Helvetica").fontSize(9).fillColor(GRAY).text("ONDERTEKEND DOOR", textX, imgY, { width: textW, characterSpacing: 0.4 });
+    doc.font("Helvetica-Bold").fontSize(11).fillColor(DARK).text(w.signature.naam || "-", textX, doc.y, { width: textW });
+    doc.font("Helvetica").fontSize(9).fillColor(GRAY).text(fmtDatumTijd(w.signature.at), textX, doc.y, { width: textW });
+    doc.font("Helvetica-Oblique").fontSize(8).fillColor("#9CA3AF").text(w.signature.tekst || "", left + boxPad, imgY + 80, { width: W - boxPad * 2 });
+  } else {
+    doc.font("Helvetica-Bold").fontSize(11).fillColor("#92400E").text("Niet ondertekend" + (w.reason ? ": " + w.reason : ""), left + boxPad, boxY + boxPad, { width: W - boxPad * 2 });
+  }
+  doc.y = boxY + boxH + 24;
+  doc.x = left;
+
+  // Voettekst
+  doc.font("Helvetica").fontSize(8).fillColor("#9CA3AF").text(
+    `Gegenereerd door i-Service · Servicedienst Planner · ${new Date().toLocaleString("nl-NL")}`,
+    left,
+    Math.max(doc.y, doc.page.height - doc.page.margins.bottom - 20),
+    { width: W }
+  );
+
+  doc.end();
+  return done;
+}
 
 async function worker(store, token) {
   if (!isToken(token)) return null;
@@ -340,6 +448,8 @@ async function handler(req) {
             versie: {
               ...jobSnap,
               customer: vis?.customer || "",
+              contact: vis?.contact || "",
+              phone: vis?.phone || "",
               address: vis?.address || "",
               postcode: vis?.postcode || "",
               city: vis?.city || "",
@@ -382,6 +492,47 @@ async function handler(req) {
       const sig = await store.get(`sig/${date}/${jobId}/${id}`, { type: "json" });
       if (!sig) return json({ error: "Deze ondertekening bestaat niet (meer)." }, 404);
       return json({ signature: sig });
+    }
+
+    // ---- planner: werkbon als PDF downloaden (huidige stand: ondertekend of reden waarom niet) ----
+    if (path.endsWith("/werkbon")) {
+      if (req.method !== "GET") return json({ error: "Alleen GET is toegestaan." }, 405);
+      if (!plannerOk(req)) return json({ error: "Wachtwoord vereist." }, 401);
+      const date = url.searchParams.get("date"), jobId = url.searchParams.get("jobId");
+      if (!isDate(date) || !isId(jobId)) return json({ error: "Ongeldige aanvraag." }, 400);
+      const status = await store.get(`status/${date}/${jobId}`, { type: "json" });
+      if (!status || status.st !== "done") return json({ error: "Deze afspraak is nog niet gereed gemeld." }, 404);
+      const sig = status.signature || null;
+      let v = sig?.versie || null;
+      if (!v) {
+        // Niet ondertekend (of een oude melding van vóór de bevroren "versie"): de live gegevens uit de
+        // laatst gepubliceerde route halen, zodat de werkbon toch bruikbare klant-/opdrachtgegevens toont.
+        const route = status.wid ? await store.get(`route/${status.wid}/${date}`, { type: "json" }) : null;
+        const vis = (route?.visits || []).find((x) => (x.jobs || []).some((j) => j.id === jobId));
+        const job = vis?.jobs?.find((j) => j.id === jobId) || {};
+        v = { ...job, customer: vis?.customer || "", contact: vis?.contact || "", phone: vis?.phone || "", address: vis?.address || "", postcode: vis?.postcode || "", city: vis?.city || "" };
+      }
+      const buf = await werkbonPdf({
+        werkbonnummer: v.plate || jobId,
+        klant: v.customer || v.contact || "-",
+        contactpersoon: v.contact || "",
+        adres: v.address || "",
+        postcode: v.postcode || "",
+        stad: v.city || "",
+        telefoon: v.phone || "",
+        type: v.type || "",
+        vehicle: v.vehicle || "",
+        jobNotes: v.notes || "",
+        planTekst: [v.start && v.end ? `${v.start}–${v.end}` : "", v.window ? `tijdvak klant ${v.window}` : ""].filter(Boolean).join(" · "),
+        datum: date,
+        medewerker: status.name || "",
+        opmerking: status.note || "",
+        ondertekend: status.ondertekend === true,
+        reason: status.reason || "",
+        signature: sig,
+      });
+      const naam = `Werkbon-${String(v.plate || jobId).replace(/[^\w-]+/g, "_")}.pdf`;
+      return { status: 200, headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename="${naam}"`, "cache-control": "no-store" }, body: buf };
     }
 
     // ---- berichten tussen planner en medewerkers ----
@@ -490,6 +641,6 @@ async function handler(req) {
   }
 }
 
-for (const r of ["publiceer", "status", "mijn-planning", "melding", "handtekening", "berichten", "foto", "logo", "beheerpw", "opschonen"]) {
+for (const r of ["publiceer", "status", "mijn-planning", "melding", "handtekening", "werkbon", "berichten", "foto", "logo", "beheerpw", "opschonen"]) {
   app.http(`planning-${r}`, { route: r, methods: ["GET", "POST"], authLevel: "anonymous", handler });
 }

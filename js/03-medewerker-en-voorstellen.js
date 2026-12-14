@@ -16,6 +16,25 @@ function signBtn(id,date){const s=stMap(date)[id];if(!s||s.st!=='done'||!(s.sign
     ?`<button class="iconbtn" data-act="viewsign" data-id="${esc(id)}" data-date="${esc(date)}" title="Handtekening bekijken" aria-label="Handtekening bekijken">✍️</button>`
     :`<button class="iconbtn" data-act="viewsign" data-id="${esc(id)}" data-date="${esc(date)}" title="Reden geen handtekening bekijken" aria-label="Reden geen handtekening bekijken">📝</button>`;
 }
+/* Werkbon als PDF (klant-/opdrachtgegevens, uitgevoerde werkzaamheden, opmerkingen en de huidige
+   ondertekening of reden) — alleen zichtbaar als de afspraak al gereed gemeld is, zie /api/werkbon. */
+function werkbonBtn(id,date){const s=stMap(date)[id];if(!s||s.st!=='done')return'';
+  return `<button class="iconbtn" data-act="werkbon" data-id="${esc(id)}" data-date="${esc(date)}" title="Werkbon downloaden (PDF)" aria-label="Werkbon downloaden (PDF)">${I.download}</button>`;
+}
+async function downloadWerkbon(date,id){
+  const s=stMap(date)[id];
+  if(!s||s.st!=='done'){toast('Deze afspraak is nog niet gereed gemeld.');return}
+  try{
+    const r=await fetch(`/api/werkbon?date=${encodeURIComponent(date)}&jobId=${encodeURIComponent(id)}`,{cache:'no-store',headers:{'x-app-password':getPw()}});
+    if(!r.ok){toast(r.status===401?'Wachtwoord klopt niet.':'Werkbon kon niet gemaakt worden.');return}
+    const blob=await r.blob();
+    const m=/filename="([^"]+)"/.exec(r.headers.get('content-disposition')||'');
+    const naam=m?m[1]:`Werkbon-${id}.pdf`;
+    const url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download=naam;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),4000);
+  }catch(e){toast('Werkbon kon niet gemaakt worden.')}
+}
 function sigBody(sig,s){
   if(!sig)return`<p class="muted">Niet ondertekend${s&&s.reason?': '+esc(s.reason):''}</p>${s&&s.note?`<p class="note">${esc(s.note)}</p>`:''}`;
   const v=sig.versie||{};
@@ -35,7 +54,7 @@ function renderSigModal(date,id,sig,s,historie){
     <div style="display:grid;gap:6px">${oudere.map(h=>`<button type="button" class="btn sm" data-act="viewsignold" data-date="${esc(date)}" data-id="${esc(id)}" data-sigid="${esc(h.id)}">${esc(h.naam||'')} · ${esc(hm(h.at))}</button>`).join('')}</div>`:'';
   $('#modal').innerHTML=`<div class="dlg" role="dialog" aria-modal="true" style="width:min(480px,100%)"><h3>Werkbon ${sig?'ondertekend':'niet ondertekend'}</h3>
     ${sigBody(sig,s)}${lijstHtml}
-    <div class="dlg-foot"><span class="sp"></span><button type="button" class="btn" data-act="dlgx">Sluiten</button></div></div>`;
+    <div class="dlg-foot"><button type="button" class="btn" data-act="werkbon" data-id="${esc(id)}" data-date="${esc(date)}">${I.download} Download werkbon (PDF)</button><span class="sp"></span><button type="button" class="btn" data-act="dlgx">Sluiten</button></div></div>`;
   $('#modal').hidden=false;
 }
 async function viewSign(date,id){

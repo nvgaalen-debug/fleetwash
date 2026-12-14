@@ -121,6 +121,16 @@ test("de planner kan de handtekening bij een afspraak terugzien, met de bevroren
   await page.locator(`[data-act=viewsign][data-id="O-101-AA"]`).click();
   await expect(page.locator("#modal")).toContainText("Klant Zelf");
   await expect(page.locator("#modal img")).toBeVisible();
+
+  // Vanuit datzelfde scherm kan de planner de werkbon als PDF downloaden.
+  const downloadPromise = page.waitForEvent("download");
+  await page.locator(`#modal [data-act=werkbon][data-id="O-101-AA"]`).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("Werkbon-O-101-AA.pdf");
+  const pad = await download.path();
+  const fs = await import("node:fs");
+  const buf = fs.readFileSync(pad);
+  expect(buf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
 });
 
 test("gereed melden zonder handtekening (klant weigert): status 'niet ondertekend' met reden, en een notitie achteraf vereist geen nieuwe handtekening", async ({ page, request }) => {

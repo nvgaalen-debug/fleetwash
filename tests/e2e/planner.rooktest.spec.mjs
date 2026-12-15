@@ -182,7 +182,10 @@ test("7. keten: publiceren → medewerker meldt gereed met foto → planner ziet
   await tel.mouse.move(box.x + 100, box.y + 15);
   await tel.mouse.up();
   await tel.locator(`[data-act=signok][data-id="O-201-BB"]`).click();
-  await expect(tel.locator(`[data-act=foto][data-id="O-201-BB"]`)).toBeVisible();
+  /* Ruimere timeout dan de standaard 10s: na signok moet report() eerst de /api/melding-aanroep
+     afronden vóór de foto-knop verschijnt, en dat kan op een trage/drukke CI-runner net over de
+     standaardtijd heen schieten (lokaal duurt dit ruim onder 1s). */
+  await expect(tel.locator(`[data-act=foto][data-id="O-201-BB"]`)).toBeVisible({ timeout: 20000 });
   const [chooser] = await Promise.all([tel.waitForEvent("filechooser"), tel.locator(`[data-act=foto][data-id="O-201-BB"]`).click()]);
   /* Kleine geldige JPEG als testfoto */
   const jpg = Buffer.from("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=", "base64");

@@ -174,18 +174,23 @@ test("7. keten: publiceren → medewerker meldt gereed met foto → planner ziet
   /* Gereed melden vereist sinds de handtekening-feature eerst een ondertekening: naam invullen en op
      het canvas "tekenen" (een paar aanraakbewegingen simuleren) vóór "Bevestigen en gereed melden". */
   await tel.locator("#signName").fill("J. de Vries");
-  const pad = tel.locator("#signpad");
-  const box = await pad.boundingBox();
-  await tel.mouse.move(box.x + 10, box.y + 10);
-  await tel.mouse.down();
-  await tel.mouse.move(box.x + 60, box.y + 40);
-  await tel.mouse.move(box.x + 100, box.y + 15);
-  await tel.mouse.up();
+  /* Deze context emuleert een Pixel 7 (hasTouch/isMobile), en tel.mouse.move/down/up blijkt op sommige
+     Chromium-versies niet betrouwbaar als pointerdown/pointermove op het canvas aan te komen wanneer de
+     context touch-emuleert (de SIGN_DRAWN-vlag in medewerker.html blijft dan false, dus "Bevestigen en
+     gereed melden" doet niets — vandaar dat de foto-knop daarna nooit verscheen, consistent, niet flaky).
+     Daarom hier de pointer-gebeurtenissen rechtstreeks op het canvas afvuren, los van Playwright's
+     muis/touch-vertaling. handtekening-gereed-melden.spec.mjs gebruikt wél gewoon tel.mouse, omdat die
+     test geen device-emulatie met hasTouch gebruikt. */
+  await tel.locator("#signpad").evaluate(c => {
+    const r = c.getBoundingClientRect();
+    const ev = (type, dx, dy) => new PointerEvent(type, { clientX: r.left + dx, clientY: r.top + dy, pointerId: 1, pointerType: "mouse", bubbles: true, cancelable: true });
+    c.dispatchEvent(ev("pointerdown", 10, 10));
+    c.dispatchEvent(ev("pointermove", 60, 40));
+    c.dispatchEvent(ev("pointermove", 100, 15));
+    c.dispatchEvent(ev("pointerup", 100, 15));
+  });
   await tel.locator(`[data-act=signok][data-id="O-201-BB"]`).click();
-  /* Ruimere timeout dan de standaard 10s: na signok moet report() eerst de /api/melding-aanroep
-     afronden vóór de foto-knop verschijnt, en dat kan op een trage/drukke CI-runner net over de
-     standaardtijd heen schieten (lokaal duurt dit ruim onder 1s). */
-  await expect(tel.locator(`[data-act=foto][data-id="O-201-BB"]`)).toBeVisible({ timeout: 20000 });
+  await expect(tel.locator(`[data-act=foto][data-id="O-201-BB"]`)).toBeVisible();
   const [chooser] = await Promise.all([tel.waitForEvent("filechooser"), tel.locator(`[data-act=foto][data-id="O-201-BB"]`).click()]);
   /* Kleine geldige JPEG als testfoto */
   const jpg = Buffer.from("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=", "base64");

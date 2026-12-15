@@ -158,7 +158,7 @@ async function fetchStatus(date,force){
 function routePayload(w,date){
   const P=D.plans[date],ids=((P&&P.routes&&P.routes[w.id])||[]).filter(id=>JOB[id]),why=availWhy(w,date);
   const s=simulate(w,ids,date),sh=shiftOf(w,date);
-  return{profiel:(PRF&&PRF.id)||'wassen',worker:{id:w.id,name:w.name},date,off:ids.length?'':why,shift:{start:sh.start,end:sh.end,note:sh.o?(sh.o.note||'Afwijkende werktijd'):''},
+  return{profiel:(PRF&&PRF.id)||'wassen',handtekeningVereist:D.settings.handtekeningVereist!==false,worker:{id:w.id,name:w.name},date,off:ids.length?'':why,shift:{start:sh.start,end:sh.end,note:sh.o?(sh.o.note||'Afwijkende werktijd'):''},
     depart:ids.length?m2t(s.depart):'',finish:ids.length?m2t(s.finish):'',km:Math.round(s.km),
     pauses:s.seg.filter(g=>g.k==='pause').map(g=>({from:m2t(g.a),to:m2t(g.b)})),
     visits:s.stops.map((p,i)=>{const l=p.loc,cu=CUS[l.customerId]||{};return{nr:i+1,arrive:m2t(p.arrive),start:m2t(p.start),end:m2t(p.end),travel:Math.round(p.travel),

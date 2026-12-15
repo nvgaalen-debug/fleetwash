@@ -284,6 +284,10 @@ async function report(jobId,st,reason,note,extra){
 }
 
 /* ---------- handtekening bij gereed melden, zie carHtml() (modi 'sign'/'geensign'/'note') ---------- */
+/* Instelling "Handtekening vereist bij gereed melden" (Beheer > Archief in de planner), meegegeven in
+   de publicatie als route.handtekeningVereist. Staat die uit, dan meldt "Gereed" (en "Alles gereed
+   melden") direct gereed, zonder ondertekenstap — zie render() waar dit uit S.data.route wordt gelezen. */
+let HANDTEKENING_VEREIST=true;
 let SIGN_DRAWN=false;
 function initSignPad(){
   const c=$('#signpad');if(!c)return;
@@ -535,6 +539,7 @@ function render(){
   if(!d){a.innerHTML=h+'<div class="msg">Afspraken laden…</div>';return}
   if(S.err==='offline')h+='<div class="banner">Geen verbinding. Je ziet de laatst geladen planning; meldingen worden later verstuurd.</div>';
   const r=d.route,st=d.status||{};
+  HANDTEKENING_VEREIST=r.handtekeningVereist!==false;
   if(!r){a.innerHTML=h+'<div class="msg"><h2>Nog geen planning</h2>Voor deze dag is nog geen planning gepubliceerd. Kijk later nog eens of vraag het de planner.</div>';return}
   if(!r.visits||!r.visits.length){a.innerHTML=h+`<div class="msg"><h2>${r.off?'Vrij':'Geen afspraken'}</h2>${esc(r.off||'Er staan voor deze dag geen afspraken voor je gepland.')}</div>`;return}
   const jobs=r.visits.flatMap(v=>v.jobs),done=jobs.filter(j=>st[j.id]&&st[j.id].st==='done').length,iss=jobs.filter(j=>st[j.id]&&st[j.id].st==='issue').length;
@@ -562,7 +567,7 @@ document.addEventListener('click',e=>{
     case'plan':{const ta=$('#rtext');if(ta)S.msgDraft=ta.value;S.view='plan';render();window.scrollTo(0,0);break}
     case'mread':markRead([id]).then(render);break;
     case'rsend':sendReply();break;
-    case'done':S.bundle=null;S.pendingNote='';S.form=id;S.mode='sign';render();break;
+    case'done':S.bundle=null;S.pendingNote='';if(!HANDTEKENING_VEREIST){report(id,'done','','',{});break}S.form=id;S.mode='sign';render();break;
     case'issue':S.bundle=null;S.form=id;S.mode='issue';render();break;
     case'note':S.bundle=null;S.form=id;S.mode='note';render();{const t=$('#note');if(t){t.focus();t.setSelectionRange(t.value.length,t.value.length)}}break;
     case'savenote':saveNoteOnly(id);break;
@@ -575,7 +580,9 @@ document.addEventListener('click',e=>{
     case'cancel':S.form=null;S.mode=null;S.pendingNote='';S.bundle=null;render();break;
     case'sendissue':{const r=(document.querySelector('input[name="rs"]:checked')||{}).value||'Probleem';report(id,'issue',r,($('#note')||{}).value||'');break}
     case'undo':report(id,'open');break;
-    case'bundlestart':S.form=null;S.mode=null;S.bundle={ids:el.dataset.ids.split(','),mode:'sign'};render();break;
+    case'bundlestart':{S.form=null;S.mode=null;const ids=el.dataset.ids.split(',');
+      if(!HANDTEKENING_VEREIST){for(const bid of ids)report(bid,'done','','',{});break}
+      S.bundle={ids,mode:'sign'};render();break}
     case'bundlesignok':doBundleSign();break;
     case'bundleskipsignok':doBundleSkipSign();break;
     case'bundlegeensign':S.bundle.mode='geensign';render();break;

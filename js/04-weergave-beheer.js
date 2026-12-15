@@ -11,7 +11,7 @@ const MENU_ITEMS={
   'medewerkers':['Gegevens medewerkers','Werktijden, standplaats, vaardigheden en app-link'],
   'afwezigheid':['Afwezigheid','Verlofkalender, ziekte, training en verlofsaldo'],
   'act:msgs':['Berichten','Berichten naar de app van medewerkers'],
-  'instellingen:branche':['Branche','Branche/profiel: woorden in de app, kolommen bij importeren en redenen in de medewerker-app'],
+  'instellingen:branche':['Instellingen','Branche/profiel, woorden in de app, kolommen bij importeren, redenen in de medewerker-app en of een handtekening verplicht is bij gereed melden'],
   'instellingen:planning':['Planning en reistijd','Rekenregels, pauze, werkdag en rijtijden'],
   'instellingen:types':[T.Types||'Reinigingstypes',T.TypesUitleg||'Soorten reiniging, duur en vaardigheden'],
   'instellingen:data':['Gegevens en back-up','Back-up kopiëren of terugzetten'],
@@ -890,8 +890,11 @@ function viewSettings(){
   const num=(k,l,h,step=1)=>`<label class="fld"><span>${l}</span><input type="number" step="${step}" id="set_${k}" data-set="${k}" value="${esc(s[k])}"><small class="muted">${h}</small></label>`;
   const tr=D.types.map(t=>`<tr><td><b>${esc(t.name)}</b></td><td class="mono">${t.dur} min</td><td>${t.skill?`<span class="chip">${esc(t.skill)}</span>`:'<span class="muted">iedereen</span>'}</td><td class="act"><button class="btn ghost" data-act="edittype" data-id="${t.id}" aria-label="Bewerken">${I.edit}</button></td></tr>`).join('');
   const orsPts=orsPointsFor(null),orsMiss=orsMissing(orsPts),orsTot=orsPts.length*(orsPts.length-1);
-  const pages={branche:`<section class="panel sec"><h2>Branche</h2>
+  const pages={branche:`<section class="panel sec"><h2>Instellingen</h2>
+  <div class="subhd">Branche</div>
   <div class="settings"><label class="fld"><span>Branche (profiel)</span><select id="set_profiel" data-set="profiel">${Object.values(PROFIELEN).map(p=>`<option value="${esc(p.id)}"${(PRF&&PRF.id)===p.id?' selected':''}>${esc(p.label)}</option>`).join('')}</select><small class="muted">Woorden in de app, kolommen bij importeren, redenen in de medewerker-app en de grens voor vaste tijdsloten (nu ${prfRegel('slotMaxMin',60)} min). Publiceer opnieuw om de medewerker-app mee te laten gaan.</small></label></div>
+  <div class="subhd">Gereed melden</div>
+  <label class="chk"><input type="checkbox" id="set_handtekeningVereist" data-set="handtekeningVereist"${s.handtekeningVereist!==false?' checked':''}> Handtekening vereist bij gereed melden</label><p class="small muted" style="margin:4px 0 0">Staat dit uit, dan meldt de medewerker in één klik op "Gereed" (of "Alles gereed melden" bij meerdere werkzaamheden op één bezoek) direct gereed, zonder ondertekenscherm. Geldt pas na opnieuw publiceren.</p>
   <div class="row"><button class="btn primary" data-act="saveset">Opslaan en opnieuw plannen</button></div></section>`,
   planning:`<section class="panel sec"><h2>Reistijd en werkdag</h2>
   <div class="subhd">Reistijd</div>

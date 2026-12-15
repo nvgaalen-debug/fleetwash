@@ -83,7 +83,7 @@ function sampleWassen(){
   const plate=()=>r()<.55?`${L()}${L()}-${N()}${N()}${N()}-${L()}`:`${N()}-${L()}${L()}${L()}-${N()}${N()}`;
   const CARS=['VW Golf','Toyota Corolla','Kia Niro','Skoda Octavia','Peugeot 308','Volvo XC40','Tesla Model 3','Renault Clio','BMW 3-serie','Audi A4'];
   const VANS=['Renault Master','VW Crafter','Ford Transit','Mercedes Sprinter','Citroën Jumper'];
-  const d={version:1,settings:{urbanKm:6,urbanSpeed:35,roadSpeed:80,roadFactor:1.3,parkMin:5,minTravel:6,pauseMin:30,pauseAt:'12:00',pauseMinDay:330,kmWeight:0.3,startAtFirst:true,endAtLast:false,maxPreTravel:60},
+  const d={version:1,settings:{urbanKm:6,urbanSpeed:35,roadSpeed:80,roadFactor:1.3,parkMin:5,minTravel:6,pauseMin:30,pauseAt:'12:00',pauseMinDay:330,kmWeight:0.3,startAtFirst:true,endAtLast:false,maxPreTravel:60,handtekeningVereist:true},
     types:[{id:'buiten',name:'Buitenwas',dur:20,skill:''},{id:'interieur',name:'Interieur',dur:30,skill:''},{id:'compleet',name:'Compleet in + uit',dur:45,skill:''},{id:'bedrijfswagen',name:'Bedrijfswagen / bus',dur:40,skill:'bedrijfswagens'},{id:'coating',name:'Lak & coating',dur:90,skill:'coating'}],
     customers:[],locations:[],jobs:[],workers:[],plans:{}};
   /* MAANDAG: maandag van de eerste van de drie weken die de voorbeelddata nu bestrijkt (zie vbJobs
@@ -130,7 +130,7 @@ function sampleSchoonmaak(){
   const r=rng(23),room=()=>'B'+(1+Math.floor(r()*4))+'-'+(100+Math.floor(r()*220));
   const ROOMS=['Kantoorverdieping','Vergaderzone','Entree en trappenhuis','Kantine','Sanitairgroep','Archiefruimte','Open werkruimte','Spreekkamers'];
   const GEVELS=['Gevel noordzijde','Gevel zuidzijde','Binnenhof glaswand','Entreepui'];
-  const d={version:1,settings:{profiel:'schoonmaak-gebouwen',urbanKm:6,urbanSpeed:35,roadSpeed:80,roadFactor:1.3,parkMin:5,minTravel:6,pauseMin:30,pauseAt:'12:00',pauseMinDay:330,kmWeight:0.3,startAtFirst:true,endAtLast:false,maxPreTravel:60},
+  const d={version:1,settings:{profiel:'schoonmaak-gebouwen',urbanKm:6,urbanSpeed:35,roadSpeed:80,roadFactor:1.3,parkMin:5,minTravel:6,pauseMin:30,pauseAt:'12:00',pauseMinDay:330,kmWeight:0.3,startAtFirst:true,endAtLast:false,maxPreTravel:60,handtekeningVereist:true},
     types:[{id:'dagelijks',name:'Dagelijkse schoonmaak',dur:20,skill:''},{id:'intensief',name:'Intensieve schoonmaak',dur:45,skill:''},{id:'sanitair',name:'Sanitair dieptereiniging',dur:35,skill:''},{id:'vloeren',name:'Vloeronderhoud (machinaal)',dur:60,skill:'vloeren'},{id:'ramen',name:'Ramen zemen',dur:30,skill:'ramen'}],
     customers:[],locations:[],jobs:[],workers:[],plans:{}};
   const MAANDAG='2026-11-16';
@@ -162,7 +162,7 @@ function sampleSchoonmaak(){
 function sampleTechnischeDienst(){
   const r=rng(37),order=()=>'WO-'+(20000+Math.floor(r()*9999));
   const APPARATEN=['CV-ketel Remeha Avanta','Wasmachine Bosch','Vaatwasser Siemens','Rookmelders (5x)','Zonneboiler','Warmtepomp Daikin','Kookplaat inductie','Boiler Atag','Droger Miele','Mechanische ventilatie'];
-  const d={version:1,settings:{profiel:'technische-dienst',urbanKm:6,urbanSpeed:35,roadSpeed:80,roadFactor:1.3,parkMin:5,minTravel:6,pauseMin:30,pauseAt:'12:00',pauseMinDay:330,kmWeight:0.3,startAtFirst:true,endAtLast:false,maxPreTravel:60},
+  const d={version:1,settings:{profiel:'technische-dienst',urbanKm:6,urbanSpeed:35,roadSpeed:80,roadFactor:1.3,parkMin:5,minTravel:6,pauseMin:30,pauseAt:'12:00',pauseMinDay:330,kmWeight:0.3,startAtFirst:true,endAtLast:false,maxPreTravel:60,handtekeningVereist:true},
     types:[{id:'cv-onderhoud',name:'CV-onderhoud',dur:45,skill:'gas'},{id:'reparatie',name:'Reparatie apparaat',dur:60,skill:''},{id:'storing',name:'Storing verhelpen',dur:40,skill:''},{id:'keuring',name:'Veiligheidskeuring',dur:30,skill:'keuring'},{id:'installatie',name:'Nieuwe installatie',dur:90,skill:'gas'}],
     customers:[],locations:[],jobs:[],workers:[],plans:{}};
   const MAANDAG='2026-11-16';

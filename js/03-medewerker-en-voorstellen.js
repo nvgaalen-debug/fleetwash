@@ -35,6 +35,30 @@ async function downloadWerkbon(date,id){
     setTimeout(()=>URL.revokeObjectURL(url),4000);
   }catch(e){toast('Werkbon kon niet gemaakt worden.')}
 }
+/* Werkbon op bezoek-niveau: als er bij één adres meerdere werkzaamheden zijn (bijv. onderhoud +
+   reparatie), komt er in plaats van een los werkbon-knopje per werkzaamheid één gecombineerde
+   knop voor het hele bezoek — zie /api/werkbon?jobIds=. Zichtbaar zodra minstens één werkzaamheid
+   op dit bezoek gereed gemeld is; de werkbon zelf toont dan ook wat nog niet uitgevoerd is. */
+function werkbonVisitBtn(ids,date){
+  if(ids.length<2)return'';
+  const m=stMap(date);
+  if(!ids.some(id=>(m[id]||{}).st==='done'))return'';
+  return `<button class="btn sm" data-act="werkbonbezoek" data-ids="${esc(ids.join(','))}" data-date="${esc(date)}">${I.download} Werkbon (PDF)</button>`;
+}
+async function downloadWerkbonBezoek(date,idsCsv){
+  const ids=String(idsCsv||'').split(',').filter(Boolean);
+  if(!ids.length)return;
+  try{
+    const r=await fetch(`/api/werkbon?date=${encodeURIComponent(date)}&jobIds=${encodeURIComponent(ids.join(','))}`,{cache:'no-store',headers:{'x-app-password':getPw()}});
+    if(!r.ok){toast(r.status===401?'Wachtwoord klopt niet.':r.status===404?'Nog geen van deze werkzaamheden is gereed gemeld.':'Werkbon kon niet gemaakt worden.');return}
+    const blob=await r.blob();
+    const m=/filename="([^"]+)"/.exec(r.headers.get('content-disposition')||'');
+    const naam=m?m[1]:`Werkbon-${ids[0]}.pdf`;
+    const url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download=naam;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),4000);
+  }catch(e){toast('Werkbon kon niet gemaakt worden.')}
+}
 function sigBody(sig,s){
   if(!sig)return`<p class="muted">Niet ondertekend${s&&s.reason?': '+esc(s.reason):''}</p>${s&&s.note?`<p class="note">${esc(s.note)}</p>`:''}`;
   const v=sig.versie||{};

@@ -88,10 +88,16 @@ De monteur rondt een klus af in de medewerker-app, op zijn eigen telefoon.
 - Is er niemand om te laten tekenen? Dan kiest de monteur onderaan **Niet mogelijk om te laten ondertekenen** en een reden (Klant niet aanwezig / Klant weigert te tekenen / Geen bevoegde contactpersoon aanwezig / Anders, met verplichte toelichting). De klus komt dan op "Gereed, niet ondertekend" met die reden; dit blokkeert het gereed melden dus niet.
 - Een opmerking achteraf toevoegen of wijzigen op een al gereed gemelde klus vraagt niet opnieuw om een handtekening — de bestaande handtekening (of reden) blijft ongemoeid staan.
 
+**Meerdere werkzaamheden op één adres: alles in één keer gereed melden**
+- Staan er bij één bezoek meerdere werkzaamheden (bijvoorbeeld onderhoud én een reparatie), dan verschijnt bovenaan het bezoek ook de knop **Alles gereed melden (N)**. De losse knoppen **Gereed** / **Opmerking** / **Probleem** per werkzaamheid blijven daarnaast gewoon bestaan.
+- **Alles gereed melden** doorloopt dezelfde ondertekenstap (of **Niet mogelijk om te laten ondertekenen**) als bij een losse klus, maar dan één keer voor het hele bezoek: na bevestigen staan alle werkzaamheden op "Gereed" met diezelfde handtekening.
+- Kan niet alles tegelijk klaar? Dan gebruikt de monteur voor het ene de losse knop **Gereed** (met eigen handtekening) en voor het andere **Probleem** (met reden) — de knop **Alles gereed melden** verdwijnt vanzelf zodra er nog maar één werkzaamheid open staat.
+
 **Wat de planner ziet**
 - Bij een gereed gemelde klus staat een ✍️-icoon (ondertekend) of een 📝-icoon (niet ondertekend, met reden) — zowel in de dagplanning als in het bezoek-overzicht. Klik erop voor de details: de handtekening, de naam en het moment van ondertekenen, en de klant-/opdrachtgegevens zoals die er op dat moment uitzagen. Een latere wijziging van de opdracht past dat niet met terugwerkende kracht aan.
 - Is een klus meerdere keren ondertekend (bijvoorbeeld na **Ongedaan maken** en opnieuw gereed melden), dan staat in hetzelfde scherm ook **Eerdere ondertekeningen**, elk met zijn eigen tijdstip en bevroren gegevens.
 - Vanuit dat scherm, of met hetzelfde icoon in de dagplanning of het bezoek-overzicht, download je de werkbon als PDF (**Download werkbon (PDF)**): klant- en opdrachtgegevens, de uitgevoerde werkzaamheden, de opmerking en de handtekening (of de reden waarom niet getekend is) met naam en datum/tijd.
+- Staan er bij één bezoek meerdere werkzaamheden, dan is er in plaats van een los werkbon-knopje per werkzaamheid één gecombineerde knop **Werkbon (PDF)** voor het hele bezoek (in het bezoek-scherm en in de dagplanning), zodra minstens één ervan gereed gemeld is. Die ene werkbon toont dan alle werkzaamheden samen: de afgeronde met hun (gedeelde) handtekening, en wat nog niet uitgevoerd is onder **Nog niet uitgevoerd** met de reden — zo geeft de werkbon ook bij een deels afgerond bezoek een eerlijk beeld.
 - Heeft de monteur een foto bij oplevering toegevoegd, dan staat er ook een 📷-icoon; klik erop om de foto's te bekijken.
 
 ## 13. Veelgestelde vragen

@@ -206,7 +206,7 @@ const API=(()=>{try{return !window.claude&&/^https?:$/.test(location.protocol)}c
 let TOK='';
 try{TOK=new URLSearchParams(location.search).get('t')||localStorage.getItem('wasroute.tok')||'';if(TOK&&TOK!=='demo')localStorage.setItem('wasroute.tok',TOK)}catch(e){try{TOK=new URLSearchParams(location.search).get('t')||''}catch(x){}}
 const DEMO=!API||TOK==='demo';
-const S={date:TODAY,data:null,dates:[],loading:false,err:'',form:null,view:'plan',msgs:[],msgDraft:'',pendingNote:''};
+const S={date:TODAY,data:null,dates:[],loading:false,err:'',form:null,view:'plan',msgs:[],msgDraft:'',pendingNote:'',bundle:null};
 const QKEY='wasroute.queue';
 const getQ=()=>{try{return JSON.parse(localStorage.getItem(QKEY)||'[]')}catch(e){return[]}};
 const setQ=q=>{try{localStorage.setItem(QKEY,JSON.stringify(q))}catch(e){}};
@@ -320,6 +320,31 @@ async function saveNoteOnly(jobId){
   await report(jobId,'done','',note,{noteOnly:true});
 }
 
+/* ---------- heel bezoek in één keer gereed melden (meerdere werkzaamheden op één adres) ----------
+   S.bundle={ids:[...jobId's die nog open staan in dit bezoek],mode:'sign'|'geensign'} of null. Dit is
+   alleen een client-side bundeling: elke werkzaamheid krijgt gewoon zijn eigen report()-aanroep naar
+   /api/melding (dezelfde als bij los gereed melden), alleen met dezelfde handtekening/reden voor
+   iedereen in één moment. Is niet alles bij een bezoek tegelijk klaar (bv. een onderdeel ontbreekt bij
+   één van de werkzaamheden), dan gebruik je gewoon de losse knoppen per werkzaamheid (die blijven altijd
+   beschikbaar) — zie carHtml(). */
+async function doBundleSign(){
+  const naam=(($('#signName')||{}).value||'').trim();
+  if(!naam){toast('Vul de naam van de ondertekenaar in.');return}
+  if(!SIGN_DRAWN){toast('Laat de klant hierboven met de vinger of muis ondertekenen.');return}
+  const c=$('#signpad');let tz='';try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){}
+  const signature={name:naam,img:c.toDataURL('image/png'),tz};
+  const ids=S.bundle.ids.slice();S.bundle=null;render();
+  for(const id of ids)await report(id,'done','','',{signature});
+}
+async function doBundleSkipSign(){
+  const reden=(document.querySelector('input[name="geenreden"]:checked')||{}).value||'';
+  const toelichting=(($('#geennote')||{}).value||'').trim();
+  if(!reden){toast('Kies een reden.');return}
+  if(reden==='Anders'&&!toelichting){toast("Geef bij 'Anders' een toelichting.");return}
+  const ids=S.bundle.ids.slice();S.bundle=null;render();
+  for(const id of ids)await report(id,'done',reden,toelichting,{skipHandtekening:true});
+}
+
 /* ---------- berichten van en naar de planner ---------- */
 const DEMO_MSGS=(()=>{const t=Date.now(),iso=x=>new Date(t-x*60000).toISOString();return[
   {id:'m1',from:'planner',text:'Goedemorgen Sanne, bij Autohuis Lage Weide staan vandaag 5 auto\u2019s klaar in plaats van 3.',at:iso(140),readAt:iso(131)},
@@ -410,11 +435,15 @@ function takePhoto(id){
   inp.click();
 }
 
-function carHtml(j,st,contact){
+function carHtml(j,st,contact,locked){
   const s=st[j.id];
   let act;
   const alGereed=s&&s.st==='done';
-  if(S.form===j.id&&S.mode==='note'&&alGereed){
+  if(!s&&locked){
+    /* Deze werkzaamheid staat nog open, maar wordt nu samen met de rest van het bezoek in één keer
+       gereed gemeld (zie S.bundle/de knop "Alles gereed melden" in visitHtml()). */
+    act=`<p class="small muted" style="margin:0">Wordt hierboven samen met de rest van dit bezoek gereed gemeld…</p>${fotoBtn(j)}`;
+  }else if(S.form===j.id&&S.mode==='note'&&alGereed){
     /* Notitie wijzigen op een afspraak die al gereed gemeld is (ondertekend of niet): dit is een
        interne notitie-aanpassing en vereist geen nieuwe handtekening, zie saveNoteOnly(). */
     act=`<textarea id="note" placeholder="Opmerking voor de planner, bijv. lichte kras linksvoor of extra vuil interieur">${esc(s.note||'')}</textarea>
@@ -452,10 +481,36 @@ function carHtml(j,st,contact){
   }
   return`<li class="car${s&&S.form!==j.id?' is-'+s.st:''}"><div class="car-top">${plateHtml(j.plate)}<div class="car-meta"><b>${esc(j.type)}</b><span>${esc([j.vehicle,j.start&&j.end?j.start+'–'+j.end:'',j.duration?j.duration+' min':''].filter(Boolean).join(' · '))}</span>${j.window?`<span>Tijdvak klant ${esc(j.window)}</span>`:''}</div></div>${j.notes?`<p class="note">${esc(j.notes)}</p>`:''}${act}</li>`;
 }
+/* "Alles gereed melden": alleen zinvol als er bij dit bezoek meer dan één werkzaamheid nog open staat
+   (geen status). Is er maar één open werkzaamheid, dan gebruik je daarvoor gewoon de losse knop. De
+   bundel wordt puur via de job-id's bijgehouden (geen apart bezoek-ID nodig): zie S.bundle hierboven
+   en doBundleSign()/doBundleSkipSign(). */
 function visitHtml(v,st){
   const all=v.jobs.length&&v.jobs.every(j=>st[j.id]&&st[j.id].st==='done');
+  const openJobs=v.jobs.filter(j=>!st[j.id]);
+  const bundling=!!(S.bundle&&openJobs.some(j=>S.bundle.ids.includes(j.id)));
   const place=[v.address,[v.postcode,v.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   const tel=v.phone?String(v.phone).replace(/[^\d+]/g,''):'';
+  let bundleBlock='';
+  if(bundling){
+    const n=S.bundle.ids.length;
+    if(S.bundle.mode==='sign'){
+      bundleBlock=`<div class="sign"><p class="note">Hele bezoek (${n} ${nObj(n)}) in één keer gereed melden.</p><p class="note">${esc(AKKOORDTEKST)}</p>
+        <label class="signlbl">Naam ondertekenaar<input id="signName" type="text" value="${esc(v.contact||'')}" placeholder="Naam van de klant" maxlength="120" autocomplete="off"></label>
+        <canvas id="signpad" width="600" height="220" aria-label="Teken hier uw handtekening"></canvas>
+        <div class="row2"><button type="button" class="linkbtn" data-act="signclear">Opnieuw beginnen</button></div>
+        <div class="acts"><button class="big ok" data-act="bundlesignok">${IC.check} Bevestigen en gereed melden (${n})</button><button class="big alt" data-act="bundlecancel">Annuleren</button></div>
+        <button type="button" class="linkbtn" data-act="bundlegeensign" style="justify-self:center">Niet mogelijk om te laten ondertekenen</button></div>`;
+    }else{
+      bundleBlock=`<div class="sign">
+        <p class="note">Hele bezoek (${n} ${nObj(n)}) in één keer gereed melden, zonder handtekening.</p>
+        <div class="reasons" role="radiogroup" aria-label="Waarom kan er niet ondertekend worden?">${REDENEN_GEEN_HANDTEKENING.map((r,i)=>`<label><input type="radio" name="geenreden" value="${esc(r)}"${i===0?' checked':''}> ${esc(r)}</label>`).join('')}</div>
+        <textarea id="geennote" placeholder="Toelichting (verplicht bij 'Anders')"></textarea>
+        <div class="acts"><button class="big ok" data-act="bundleskipsignok">${IC.check} Gereed melden (niet ondertekend)</button><button class="big alt" data-act="bundlecancel">Annuleren</button></div>
+        <button type="button" class="linkbtn" data-act="bundlesignagain" style="justify-self:center">Toch laten ondertekenen</button></div>`;
+    }
+  }
+  const bundleBtn=(!bundling&&openJobs.length>1)?`<button type="button" class="big ok" style="margin:2px 0 0" data-act="bundlestart" data-ids="${openJobs.map(j=>esc(j.id)).join(',')}">${IC.check} Alles gereed melden (${openJobs.length})</button>`:'';
   return`<li class="visit${all?' alldone':''}"><div class="vhead"><div class="vtime">${esc(v.start||v.arrive)}<small>aankomst ${esc(v.arrive)}</small></div>
     <h2 class="vname">${esc(v.nr)}. ${esc(v.customer)}</h2><a class="addr" href="${esc(mapsUrl(v))}" target="_blank" rel="noopener">${esc(place)}</a></div>
     <div class="vbody">
@@ -463,7 +518,8 @@ function visitHtml(v,st){
       ${v.info?`<div class="info"><b>Locatie-info</b>${esc(v.info)}</div>`:''}
       ${v.custNote?`<div class="info"><b>Opmerking klant</b>${esc(v.custNote)}</div>`:''}
       ${v.contact||v.phone||v.login?`<div class="contact">${v.contact?`<span>${esc(v.contact)}</span>`:''}${v.phone?`<a href="tel:${esc(tel)}">${esc(v.phone)}</a>`:''}${v.login?`<span>Toegang <code>${esc(v.login)}</code> <button class="minibtn" data-act="copy" data-v="${esc(v.login)}">Kopieer</button></span>`:''}</div>`:''}
-      <ul class="cars">${v.jobs.map(j=>carHtml(j,st,v.contact)).join('')}</ul>
+      ${bundleBtn}${bundleBlock}
+      <ul class="cars">${v.jobs.map(j=>carHtml(j,st,v.contact,bundling&&S.bundle.ids.includes(j.id))).join('')}</ul>
       <a class="navbtn" href="${esc(mapsUrl(v))}" target="_blank" rel="noopener">${IC.nav} Navigeer naar ${esc(v.city||'locatie')}</a>
     </div></li>`;
 }
@@ -491,7 +547,7 @@ function render(){
     :e.k==='end'?`<li class="ev"><time>${esc(e.t)}</time>Terug op standplaats${r.km?` · ${esc(r.km)} km vandaag`:''}</li>`
     :visitHtml(e.v,st)).join('')}</ol><button class="refresh" data-act="reload">Planning verversen</button>`;
   a.innerHTML=h;
-  if(S.form&&S.mode==='sign')initSignPad();
+  if((S.form&&S.mode==='sign')||(S.bundle&&S.bundle.mode==='sign'))initSignPad();
 }
 
 /* ---------- acties ---------- */
@@ -506,9 +562,9 @@ document.addEventListener('click',e=>{
     case'plan':{const ta=$('#rtext');if(ta)S.msgDraft=ta.value;S.view='plan';render();window.scrollTo(0,0);break}
     case'mread':markRead([id]).then(render);break;
     case'rsend':sendReply();break;
-    case'done':S.pendingNote='';S.form=id;S.mode='sign';render();break;
-    case'issue':S.form=id;S.mode='issue';render();break;
-    case'note':S.form=id;S.mode='note';render();{const t=$('#note');if(t){t.focus();t.setSelectionRange(t.value.length,t.value.length)}}break;
+    case'done':S.bundle=null;S.pendingNote='';S.form=id;S.mode='sign';render();break;
+    case'issue':S.bundle=null;S.form=id;S.mode='issue';render();break;
+    case'note':S.bundle=null;S.form=id;S.mode='note';render();{const t=$('#note');if(t){t.focus();t.setSelectionRange(t.value.length,t.value.length)}}break;
     case'savenote':saveNoteOnly(id);break;
     case'notesign':S.pendingNote=($('#note')||{}).value||'';S.form=id;S.mode='sign';render();break;
     case'signok':doSign(id);break;
@@ -516,9 +572,15 @@ document.addEventListener('click',e=>{
     case'geensign':S.form=id;S.mode='geensign';render();break;
     case'signagain':S.form=id;S.mode='sign';render();break;
     case'skipsignok':doSkipSign(id);break;
-    case'cancel':S.form=null;S.mode=null;S.pendingNote='';render();break;
+    case'cancel':S.form=null;S.mode=null;S.pendingNote='';S.bundle=null;render();break;
     case'sendissue':{const r=(document.querySelector('input[name="rs"]:checked')||{}).value||'Probleem';report(id,'issue',r,($('#note')||{}).value||'');break}
     case'undo':report(id,'open');break;
+    case'bundlestart':S.form=null;S.mode=null;S.bundle={ids:el.dataset.ids.split(','),mode:'sign'};render();break;
+    case'bundlesignok':doBundleSign();break;
+    case'bundleskipsignok':doBundleSkipSign();break;
+    case'bundlegeensign':S.bundle.mode='geensign';render();break;
+    case'bundlesignagain':S.bundle.mode='sign';render();break;
+    case'bundlecancel':S.bundle=null;render();break;
     case'copy':{const v=el.dataset.v;try{navigator.clipboard.writeText(v).then(()=>toast('Gekopieerd'),()=>toast(v))}catch(x){toast(v)}break}
   }
 });

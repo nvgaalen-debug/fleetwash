@@ -4,9 +4,9 @@
 // is precies wat deze test controleert: de afspraak wordt wél aangemaakt, en er komt een duidelijke
 // foutmelding plus een gelogde mislukte verzendpoging (zichtbaar bij Klantcommunicatie).
 import { test, expect } from "@playwright/test";
-import { seedState, resetServer, openApp } from "./support.mjs";
+import { addDaysStr, seedState, resetServer, openApp } from "./support.mjs";
 
-const DAG = "2026-12-17";
+const DAG = addDaysStr(60);
 
 test("Nieuwe afspraak: e-mailadres is voorgesteld, afspraak wordt aangemaakt en een bevestiging geprobeerd", async ({ page }) => {
   const state = seedState("moeilijk", DAG);

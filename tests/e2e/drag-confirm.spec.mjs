@@ -2,9 +2,9 @@
 // niet meer per ongeluk verschuift door een onbedoelde sleepbeweging zonder dat daar iets van
 // gemeld wordt. Zie onDrop()/dragConfirmText() in js/06-events.js.
 import { test, expect } from "@playwright/test";
-import { seedState, resetServer, openApp, routes, workerOf } from "./support.mjs";
+import { addDaysStr, seedState, resetServer, openApp, routes, workerOf } from "./support.mjs";
 
-const DAG = "2026-12-17";
+const DAG = addDaysStr(60);
 
 test.beforeEach(async ({ request }) => {
   await resetServer(request, seedState("moeilijk", DAG));

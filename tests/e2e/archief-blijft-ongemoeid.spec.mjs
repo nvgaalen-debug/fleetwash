@@ -3,9 +3,9 @@
 // andere na "Instellingen opslaan" / een branche-wissel, met ÁLLE datums uit D.plans (Object.keys(D.plans))
 // — en mag een gearchiveerde dag daarbij nooit stilletjes opnieuw doorrekenen.
 import { test, expect } from "@playwright/test";
-import { seedState, resetServer, openApp, synced } from "./support.mjs";
+import { addDaysStr, seedState, resetServer, openApp, synced } from "./support.mjs";
 
-const DAG = "2026-12-17";
+const DAG = addDaysStr(60);
 
 test.beforeEach(async ({ request }) => {
   await resetServer(request, seedState("moeilijk", DAG));

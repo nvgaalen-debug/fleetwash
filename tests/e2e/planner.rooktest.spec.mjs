@@ -3,10 +3,10 @@
 import { test, expect, devices } from "@playwright/test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { seedState, resetServer, openApp, offline, routes, workerOf, synced } from "./support.mjs";
+import { addDaysStr, seedState, resetServer, openApp, offline, routes, workerOf, synced, xlsxWithDate } from "./support.mjs";
 import { fixture } from "../engine/lib.mjs";
 
-const DAG = "2026-12-17";
+const DAG = addDaysStr(60);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const XLSX_TEST = path.join(here, "..", "fixtures", "moeilijk.xlsx");
 
@@ -106,7 +106,7 @@ test("6. Excel importeren via het scherm", async ({ page, request }) => {
   await page.request.post("/__test/reset");
   await openApp(page, DAG);
   await page.locator(`[data-act=navto][data-to="act:import"]`).evaluate(b => b.click());
-  await page.locator("#xf").setInputFiles(XLSX_TEST);
+  await page.locator("#xf").setInputFiles(xlsxWithDate(XLSX_TEST, DAG));
   await expect(page.getByText(/opdrachten worden ingepland/)).toBeVisible();
   await expect(page.getByRole("button", { name: /23 opdrachten importeren/ })).toBeVisible();
   await page.getByRole("button", { name: /23 opdrachten importeren/ }).click();
@@ -135,7 +135,7 @@ test("6b. Excel met vijf planners importeren: postcode in adreskolom, 42 van 46 
   await page.request.post("/__test/reset");
   await openApp(page, DAG);
   await page.locator(`[data-act=navto][data-to="act:import"]`).evaluate(b => b.click());
-  await page.locator("#xf").setInputFiles(path.join(here, "..", "fixtures", "vijf-planners.xlsx"));
+  await page.locator("#xf").setInputFiles(xlsxWithDate(path.join(here, "..", "fixtures", "vijf-planners.xlsx"), DAG));
   await expect(page.getByRole("button", { name: /46 opdrachten importeren/ })).toBeVisible();
   await page.getByRole("button", { name: /46 opdrachten importeren/ }).click();
   await expect(page.locator("#modal")).toBeHidden({ timeout: 45_000 });

@@ -5,9 +5,9 @@
 // waarschuwing, of — bij gereed gemeld — de status per afspraak. Zie viewPlanning()/kpiMedewerkerHtml()/
 // kpiWarningsHtml() in js/04-weergave-beheer.js en stKpi() in js/03-medewerker-en-voorstellen.js.
 import { test, expect } from "@playwright/test";
-import { seedState, resetServer, openApp } from "./support.mjs";
+import { addDaysStr, seedState, resetServer, openApp } from "./support.mjs";
 
-const DAG = "2026-12-17";
+const DAG = addDaysStr(60);
 
 test("tegel 'totale reistijd' toont een uitsplitsing per medewerker", async ({ page }) => {
   const state = seedState("moeilijk", DAG);

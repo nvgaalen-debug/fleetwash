@@ -14,6 +14,17 @@ function T_build(fx, opts) {
   }));
   Object.assign(D.settings, fx.instellingen || {}, opts.settings || {});
   if (!('pauseTot' in (fx.instellingen || {})) && !(opts.settings && 'pauseTot' in opts.settings)) D.settings.pauseTot = '';
+  /* De testsets hebben hun eigen vaste kalenderdatum(s) ingebakken (bijv. "2026-12-17"). Geeft de
+     aanroeper via opts.date een ankerdatum mee (de datum die de test eigenlijk wil bekijken/testen),
+     dan schuiven we ALLE opdrachtdatums in de testset met hetzelfde aantal dagen op, zodat de vroegste
+     datum in de testset op opts.date terechtkomt. Zo blijft de testset zelf ongewijzigd (relatieve
+     afstand tussen eventuele meerdere datums in dezelfde set blijft gelijk) en hoeft de aanroeper zich
+     nooit druk te maken over de ingebakken datums zelf. Zonder opts.date (zoals de motor-tests die hun
+     eigen vaste testdag gebruiken) verandert er niets. */
+  const fixtureDates = [...new Set(fx.opdrachten.map(r => r.datum).filter(Boolean))].sort();
+  const shiftDays = opts.date && fixtureDates.length
+    ? Math.round((new Date(opts.date + 'T12:00:00') - new Date(fixtureDates[0] + 'T12:00:00')) / 86400000)
+    : 0;
   const cus = {}, loc = {};
   for (const r of fx.opdrachten) {
     if (/niet beschikbaar/i.test(r.tijd)) continue;
@@ -24,7 +35,7 @@ function T_build(fx, opts) {
       D.locations.push(loc[lk]);
     }
     const m = /(\d{1,2})[.:](\d{2})\s*tot\s*(\d{1,2})[.:](\d{2})/.exec(r.tijd);
-    D.jobs.push({ id: r.kenteken, plate: r.kenteken, date: r.datum, locationId: loc[lk].id, type: r.type || 'std', duration: 30, priority: r.prioriteit || 2,
+    D.jobs.push({ id: r.kenteken, plate: r.kenteken, date: shiftDays ? addDays(r.datum, shiftDays) : r.datum, locationId: loc[lk].id, type: r.type || 'std', duration: 30, priority: r.prioriteit || 2,
       from: m[1].padStart(2, '0') + ':' + m[2], to: m[3].padStart(2, '0') + ':' + m[4], info: r.info });
   }
   LEGS.clear();

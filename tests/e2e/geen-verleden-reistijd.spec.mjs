@@ -3,9 +3,13 @@
 // 2) "Beste plek in de rit" mag bij geen geschikte plek NIET terugvallen op een tijdstip in het
 //    verleden: de afspraak moet dan onbepland blijven met een duidelijke melding.
 import { test, expect } from "@playwright/test";
-import { seedState, resetServer, openApp } from "./support.mjs";
+import { seedState, resetServer, openApp, addDaysStr } from "./support.mjs";
 
-const DAG = "2026-12-17";
+// Deze eerste test zet GEEN page.clock (in tegenstelling tot de andere twee in dit bestand): hij
+// leunt op de aanname dat "nu" ver van DAG afligt, zodat minNewStart() null teruggeeft (zie de
+// toelichting hieronder bij minT). Daarom moet DAG hier altijd ver van de echte datum van vandaag
+// afstaan, niet een vaste kalenderdatum die op een gegeven moment zelf "vandaag" wordt.
+const DAG = addDaysStr(60);
 
 test("De vroegst toegestane starttijd houdt rekening met de reistijd vanaf de vorige afspraak", async ({ page }) => {
   const state = seedState("technische-dienst", DAG);

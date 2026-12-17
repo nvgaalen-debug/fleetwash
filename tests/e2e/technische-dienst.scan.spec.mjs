@@ -1,11 +1,12 @@
 // Profiel technische-dienst: geen enkel scherm, formulier, menu of tooltip mag nog woorden van het was- of schoonmaakprofiel tonen.
 import { test, expect } from "@playwright/test";
-import { openApp } from "./support.mjs";
+import { openApp, addDaysStr } from "./support.mjs";
 import { withSet } from "../engine/lib.mjs";
+const DAG = addDaysStr(60);
 test("profiel technische dienst: geen was- of schoonmaakteksten op enig scherm", async ({ page, request }) => {
-  const st = withSet("technische-dienst").call("T_state", "2026-12-17");
+  const st = withSet("technische-dienst", { date: DAG }).call("T_state", DAG);
   await request.post("/__test/reset"); await request.put("/api/state", { data: { data: st, version: 0 } });
-  await openApp(page, "2026-12-17");
+  await openApp(page, DAG);
   const gevonden = [];
   const tos = await page.locator("[data-act=navto]").evaluateAll(els => [...new Set(els.map(e => e.dataset.to))]);
   const re = /\b(auto['’]?s?|voertuig\w*|kenteken\w*|lease\w*|reinig\w*|wasroute|ruimte\w*|schoonmaak\w*)\b/gi;

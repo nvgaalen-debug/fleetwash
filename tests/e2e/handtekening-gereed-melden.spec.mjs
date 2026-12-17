@@ -3,10 +3,10 @@
 // /api/melding). Dit bestand test de medewerker-kant (UI) en, via de API, dat het eindresultaat klopt
 // (naam, akkoordtekst, bevroren werkbon-snapshot) en dat de planner de handtekening kan terugzien.
 import { test, expect } from "@playwright/test";
-import { resetServer, offline, openApp, seedState, synced, workerOf } from "./support.mjs";
+import { addDaysStr, resetServer, offline, openApp, seedState, synced, workerOf } from "./support.mjs";
 
 const TOKEN = "e2etokenhandtekening01";
-const DAG = "2026-12-17";
+const DAG = addDaysStr(60);
 
 async function publiceerRit(request) {
   const pub = await request.post("/api/publiceer", {

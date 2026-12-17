@@ -3,9 +3,9 @@
 // smal scherm moet dit netjes afbreken naar een nieuwe regel, niet buiten het scherm vallen.
 // Zie css/app.css (.kpis .acts / .acts-status / .acts-buttons: min-width:0 + media-query).
 import { test, expect } from "@playwright/test";
-import { seedState, resetServer, openApp } from "./support.mjs";
+import { addDaysStr, seedState, resetServer, openApp } from "./support.mjs";
 
-const DAG = "2026-12-17";
+const DAG = addDaysStr(60);
 
 test("KPI- en statusrij blijven binnen het scherm, ook met alle statuschips tegelijk op een smal scherm", async ({ page }) => {
   const state = seedState("moeilijk", DAG, { profiel: "technische-dienst", travelSource: "ors" });

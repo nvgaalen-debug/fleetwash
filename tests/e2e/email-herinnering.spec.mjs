@@ -2,9 +2,9 @@
 // sjabloon bij Sjablonen. Het versturen zelf gebeurt server-side door een timerfunctie
 // (api/src/functions/reminders.mjs, zie tests/api/reminders.test.mjs) — dit test alleen de UI-kant.
 import { test, expect } from "@playwright/test";
-import { seedState, resetServer, openApp } from "./support.mjs";
+import { addDaysStr, seedState, resetServer, openApp } from "./support.mjs";
 
-const DAG = "2026-12-17";
+const DAG = addDaysStr(60);
 
 test("Herinneringsmail: aan/uit, uren en eigen sjabloon opslaan bij Beheer > API koppelingen", async ({ page }) => {
   const state = seedState("moeilijk", DAG);
@@ -76,22 +76,24 @@ test("Bevestigde afspraak legt startISO en tijd vast in het e-maillog (voor de h
   await resetServer(page.request, state);
   await openApp(page, DAG);
 
-  const jobId = await page.evaluate(() => D.jobs.find((j) => j.date === "2026-12-17")?.id);
+  const jobId = await page.evaluate((d) => D.jobs.find((j) => j.date === d)?.id, DAG);
   test.skip(!jobId, "geen klus op de testdatum in deze dataset");
 
-  await page.evaluate((id) => {
-    JOB[id].date = "2026-12-17";
+  await page.evaluate(([id, d]) => {
+    JOB[id].date = d;
     const info = jobPlanInfo(JOB[id]);
     window.__t = info.start;
-  }, jobId);
+  }, [jobId, DAG]);
 
-  const rec = await page.evaluate(async (id) => {
+  const rec = await page.evaluate(async ([id, d]) => {
     const nj = JOB[id], info = jobPlanInfo(nj);
     const timeLabel = info.start != null ? m2t(info.start) + "–" + m2t(info.start + jobDur(nj)) : "";
-    return await emailBuildAndSend([id], "2026-12-17", timeLabel, "klant@voorbeeld.nl");
-  }, jobId);
+    return await emailBuildAndSend([id], d, timeLabel, "klant@voorbeeld.nl");
+  }, [jobId, DAG]);
 
   expect(rec).toBeTruthy();
   expect(rec.tijd).toMatch(/^\d{2}:\d{2}–\d{2}:\d{2}$/);
-  expect(rec.startISO).toMatch(/^2026-12-1[67]T/); // lokale tijd kan net over middernacht UTC vallen
+  // lokale tijd kan net over middernacht UTC vallen: toegestaan is DAG zelf of de kalenderdag erna
+  const nextDay = new Date(new Date(DAG + "T00:00:00Z").getTime() + 86400000).toISOString().slice(0, 10);
+  expect([DAG, nextDay]).toContain(rec.startISO.slice(0, 10));
 });

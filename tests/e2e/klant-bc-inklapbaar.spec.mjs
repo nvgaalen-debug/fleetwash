@@ -5,9 +5,9 @@
 // waarde die je intypt terwijl het blok open is, wordt ook echt opgeslagen (de generieke
 // formulier-engine moet geneste group-velden meenemen bij valideren/opslaan, zie flattenFields()).
 import { test, expect } from "@playwright/test";
-import { seedState, resetServer, openApp } from "./support.mjs";
+import { addDaysStr, seedState, resetServer, openApp } from "./support.mjs";
 
-const DAG = "2026-12-17";
+const DAG = addDaysStr(60);
 
 test("Business Central-blok bij een klant: dicht bij nieuw, open bij een bestaande afwijkende instelling, en opslaan werkt", async ({ page }) => {
   const state = seedState("moeilijk", DAG);

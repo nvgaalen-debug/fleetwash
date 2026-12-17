@@ -10,9 +10,9 @@
 // (expandVisits()), zodat de voorgestelde opties, de duur, het tijdvak en "Toepassen" altijd op
 // het hele bezoek slaan.
 import { test, expect } from "@playwright/test";
-import { seedState, resetServer, openApp } from "./support.mjs";
+import { addDaysStr, seedState, resetServer, openApp } from "./support.mjs";
 
-const DAG = "2026-12-17";
+const DAG = addDaysStr(60);
 
 test("Slim voorstel beoordeelt het hele bezoek, niet alleen de aangeklikte opdracht", async ({ page }) => {
   const state = seedState("technische-dienst", DAG);

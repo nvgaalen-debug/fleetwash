@@ -3,9 +3,9 @@
 // een verzendpoging mislukt hier altijd met een duidelijke melding — dat is precies wat deze test
 // controleert (de UI-koppeling, niet een echte providerverbinding; die zit in tests/api/email.test.mjs).
 import { test, expect } from "@playwright/test";
-import { seedState, resetServer, openApp } from "./support.mjs";
+import { addDaysStr, seedState, resetServer, openApp } from "./support.mjs";
 
-const DAG = "2026-12-17";
+const DAG = addDaysStr(60);
 
 test("E-mailinstellingen en sjabloon opslaan bij Beheer > API koppelingen", async ({ page }) => {
   const state = seedState("moeilijk", DAG);

@@ -1,9 +1,9 @@
 // Profiel 'technische-dienst': dezelfde app, andere branche (onderhoud aan huis). Server start al met dit profiel
 // (zoals na het kiezen ervan en opslaan), en we controleren woorden, plannen en de medewerker-app.
 import { test, expect, devices } from "@playwright/test";
-import { seedState, resetServer, openApp, offline, routes, workerOf, synced } from "./support.mjs";
+import { addDaysStr, seedState, resetServer, openApp, offline, routes, workerOf, synced } from "./support.mjs";
 
-const DAG = "2026-12-17";
+const DAG = addDaysStr(60);
 
 test("profiel technische dienst: woorden, plannen, medewerker-app", async ({ page, browser }) => {
   await resetServer(page.request, seedState("technische-dienst", DAG));

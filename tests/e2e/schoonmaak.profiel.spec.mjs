@@ -3,9 +3,9 @@
 import { test, expect, devices } from "@playwright/test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { openApp, offline, routes, workerOf, synced } from "./support.mjs";
+import { addDaysStr, openApp, offline, routes, workerOf, synced, xlsxWithDate } from "./support.mjs";
 
-const DAG = "2026-12-17";
+const DAG = addDaysStr(60);
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 test("profiel schoonmaak gebouwen: kiezen, importeren, plannen, medewerker-app", async ({ page, browser }) => {
@@ -22,7 +22,7 @@ test("profiel schoonmaak gebouwen: kiezen, importeren, plannen, medewerker-app",
 
   /* 2. Excel importeren: kolom 'Ruimtecode' wordt herkend, 'Niet beschikbaar' overgeslagen */
   await page.locator(`[data-act=navto][data-to="act:import"]`).evaluate(b => b.click());
-  await page.locator("#xf").setInputFiles(path.join(here, "..", "fixtures", "schoonmaak.xlsx"));
+  await page.locator("#xf").setInputFiles(xlsxWithDate(path.join(here, "..", "fixtures", "schoonmaak.xlsx"), DAG));
   await expect(page.getByRole("button", { name: /6 opdrachten importeren/ })).toBeVisible();
   await expect(page.locator("#modal")).toContainText("Ruimtecode");
   await page.getByRole("button", { name: /6 opdrachten importeren/ }).click();

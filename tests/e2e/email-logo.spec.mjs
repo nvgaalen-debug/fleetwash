@@ -2,9 +2,9 @@
 // standaardsjabloon (naast de bedrijfsnaam), publiek (ongeauthenticeerd) ophalen zoals een
 // e-mailclient dat zou doen, en weer verwijderen.
 import { test, expect } from "@playwright/test";
-import { seedState, resetServer, openApp } from "./support.mjs";
+import { addDaysStr, seedState, resetServer, openApp } from "./support.mjs";
 
-const DAG = "2026-12-17";
+const DAG = addDaysStr(60);
 // Kleinste geldige PNG (1x1 transparante pixel).
 const PIXEL_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",

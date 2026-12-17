@@ -5,9 +5,9 @@
 // twee bezoeken wordt, en kiest zelf of hij het toepast. Toepassen gebeurt alles-of-niets: lukt één
 // van de opdrachten niet (meer), dan wordt niets gewijzigd.
 import { test, expect } from "@playwright/test";
-import { seedState, resetServer, openApp } from "./support.mjs";
+import { addDaysStr, seedState, resetServer, openApp } from "./support.mjs";
 
-const DAG = "2026-12-17";
+const DAG = addDaysStr(60);
 
 test("Slim voorstel biedt 'los van elkaar inplannen' aan als het bezoek nergens gecombineerd past, maar wel apart", async ({ page }) => {
   const state = seedState("technische-dienst", DAG);
@@ -57,12 +57,12 @@ test("Slim voorstel biedt 'los van elkaar inplannen' aan als het bezoek nergens 
   // naast onze nieuwe (WO-20199), en find() op type zou per ongeluk de verkeerde kunnen pakken.
   const ids = await page.evaluate(() => ({ gasId: D.jobs.find((j) => j.plate === "WO-20199").id, witId: D.jobs.find((j) => j.plate === "WO-20103").id }));
   const placement = await page.evaluate(
-    (ids) => {
-      const P = D.plans["2026-12-17"];
+    ({ ids, d }) => {
+      const P = D.plans[d];
       const widOf = (id) => Object.keys(P.routes || {}).find((w) => (P.routes[w] || []).includes(id)) || null;
       return { widGas: widOf(ids.gasId), widWit: widOf(ids.witId), pinGas: P.pinned[ids.gasId], pinWit: P.pinned[ids.witId] };
     },
-    ids
+    { ids, d: DAG }
   );
 
   expect(after.propClosed).toBe(true);

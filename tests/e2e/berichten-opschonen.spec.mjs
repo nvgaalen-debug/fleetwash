@@ -1,9 +1,9 @@
 // "Berichten opschonen" bij Beheer > Gegevens > Archief: berichten van een gekozen periode
 // gericht verwijderen, naast de al bestaande "Foto's opschonen" op dezelfde pagina.
 import { test, expect } from "@playwright/test";
-import { seedState, resetServer, openApp } from "./support.mjs";
+import { addDaysStr, seedState, resetServer, openApp } from "./support.mjs";
 
-const DAG = "2026-12-17";
+const DAG = addDaysStr(60);
 // Berichten krijgen hun "at" van de echte serverklok op het moment van versturen (niet van DAG),
 // dus het opschoon-bereik moet vandaag dekken, niet de (toekomstige) planningsdatum DAG.
 const VANDAAG = new Date().toISOString().slice(0, 10);

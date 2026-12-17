@@ -9,6 +9,30 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const root = path.resolve(here, "..", "..");
 const APP_SCRIPTS = ["js/00-profiel.js", "profielen/wassen.js", "profielen/schoonmaak-gebouwen.js", "profielen/technische-dienst.js", "js/01-kern.js", "js/02-planning-engine.js"];
 
+/* De testsets gebruiken vaste kalenderdatums (bijv. "2026-12-17", "2026-12-21") als testdag; de
+   motor zet voor VANDAAG een ondergrens op basis van de echte kloktijd (nowFloor() in
+   js/02-planning-engine.js, via todayIso()===date). Zonder ingreep klopt die vergelijking
+   plotseling zodra de kalender de testdatum daadwerkelijk bereikt, en levert de CI-run dan ineens
+   (onterecht) veel minder geplande bezoeken op dan de test verwacht (zo gebeurde op 2026-12-17
+   zelf: "10/10 bezoeken" werd "2/10").
+   Fix: de klok in de sandbox een vast aantal jaren terugschuiven (niet bevriezen op één moment —
+   dat zou ook de eigen rekentijdbudgetten van de optimizer breken, zie PLAN_BUDGET_MS/Date.now()
+   verderop in de motor, die anders nooit meer verlopen en de optimizer oneindig laten doorlopen).
+   Met een vaste verschuiving blijft verstreken tijd kloppen (voor die budgetten), maar valt
+   "vandaag" in de sandbox altijd ruim vóór elk testjaar — en blijft dat zo, voor altijd, omdat
+   beide klokken even snel lopen. */
+const SHIFT_MS = 30 * 365.25 * 24 * 3600 * 1000; // ~30 jaar
+const RealDate = Date;
+class ShiftedDate extends RealDate {
+  constructor(...args) {
+    if (args.length === 0) super(ShiftedDate.now());
+    else super(...args);
+  }
+  static now() {
+    return RealDate.now() - SHIFT_MS;
+  }
+}
+
 export function fixture(name) {
   return JSON.parse(fs.readFileSync(path.join(root, "tests", "fixtures", name + ".json"), "utf8"));
 }
@@ -17,7 +41,7 @@ export function engine() {
   const noop = () => {};
   const el = () => ({ style: {}, classList: { add: noop, remove: noop, toggle: noop }, addEventListener: noop, appendChild: noop, setAttribute: noop });
   const ctx = {
-    console, setTimeout, clearTimeout, Date, Math, JSON, Promise,
+    console, setTimeout, clearTimeout, Date: ShiftedDate, Math, JSON, Promise,
     document: { querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, addEventListener: noop, createElement: el, body: el() },
     window: { addEventListener: noop, location: { protocol: "file:", hostname: "localhost" } },
     localStorage: { getItem: () => null, setItem: noop, removeItem: noop },
